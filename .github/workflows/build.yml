@@ -66,26 +66,28 @@ jobs:
             exit 1
           }
 
-      - name: Start a TaskHawk Server for the sync test
+      - name: Build TaskHawk Server for the sync test
         shell: pwsh
-        run: |
-          $data = Join-Path $env:RUNNER_TEMP 'th-server-data'
-          New-Item -ItemType Directory -Force $data | Out-Null
-          dotnet publish server/TaskHawk.Server/TaskHawk.Server.csproj -c Release -o (Join-Path $env:RUNNER_TEMP 'th-server') --nologo -v q
-          $env:TH_DATA = $data; $env:TH_PORT = '8585'; $env:TH_ADMIN_USERNAME = 'admin'; $env:TH_ADMIN_PASSWORD = 'ci-admin-password-123'
-          Start-Process (Join-Path $env:RUNNER_TEMP 'th-server/TaskHawkServer.exe') -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'th-server.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'th-server.err')
-          $ok = $false
-          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { try { Invoke-RestMethod http://localhost:8585/api/v1/info | Out-Null; $ok = $true } catch { Start-Sleep 1 } }
-          if (-not $ok) { Get-Content (Join-Path $env:RUNNER_TEMP 'th-server.log') -ErrorAction SilentlyContinue; Write-Host '::warning::TaskHawk Server did not start; skipping the sync test'; exit 0 }
-          $h = @{ 'X-TaskHawk' = 'admin' }
-          Invoke-RestMethod -Method Post http://localhost:8585/admin/api/login -Headers $h -ContentType 'application/json' -Body '{"username":"admin","password":"ci-admin-password-123"}' -SessionVariable web | Out-Null
-          Invoke-RestMethod -Method Put http://localhost:8585/admin/api/settings -Headers $h -ContentType 'application/json' -Body '{"openSignup":true}' -WebSession $web | Out-Null
-          "TASKHAWK_TEST_SERVER=http://localhost:8585" >> $env:GITHUB_ENV
-          Write-Host 'TaskHawk Server running with open sign-up'
+        run: dotnet publish server/TaskHawk.Server/TaskHawk.Server.csproj -c Release -o (Join-Path $env:RUNNER_TEMP 'th-server') --nologo -v q
 
       - name: Self-test
         shell: pwsh
         run: |
+          # A real TaskHawk Server for the sync test (started here: processes don't outlive their step)
+          $data = Join-Path $env:RUNNER_TEMP 'th-server-data'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $env:TH_DATA = $data; $env:TH_PORT = '8585'; $env:TH_ADMIN_USERNAME = 'admin'; $env:TH_ADMIN_PASSWORD = 'ci-admin-password-123'
+          $srv = Start-Process (Join-Path $env:RUNNER_TEMP 'th-server/TaskHawkServer.exe') -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'th-server.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'th-server.err')
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { try { Invoke-RestMethod http://localhost:8585/api/v1/info | Out-Null; $ok = $true } catch { Start-Sleep 1 } }
+          if ($ok) {
+            $h = @{ 'X-TaskHawk' = 'admin' }
+            Invoke-RestMethod -Method Post http://localhost:8585/admin/api/login -Headers $h -ContentType 'application/json' -Body '{"username":"admin","password":"ci-admin-password-123"}' -SessionVariable web | Out-Null
+            Invoke-RestMethod -Method Put http://localhost:8585/admin/api/settings -Headers $h -ContentType 'application/json' -Body '{"openSignup":true}' -WebSession $web | Out-Null
+            $env:TASKHAWK_TEST_SERVER = 'http://localhost:8585'
+            Write-Host 'TaskHawk Server running with open sign-up'
+          } else { Write-Host '::warning::TaskHawk Server did not start; skipping the sync test' }
+          Remove-Item Env:TH_DATA, Env:TH_PORT, Env:TH_ADMIN_USERNAME, Env:TH_ADMIN_PASSWORD
           New-Item -ItemType Directory -Force screenshots | Out-Null
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $shots = Join-Path $PWD 'screenshots'
@@ -196,7 +198,7 @@ jobs:
           $d = Join-Path $env:RUNNER_TEMP 'shots'
           New-Item -ItemType Directory -Force $d | Out-Null
           if (Test-Path screenshots) { Copy-Item screenshots/* $d -ErrorAction SilentlyContinue }
-          foreach ($f in 'selftest.txt', 'build.log') {
+          foreach ($f in 'selftest.txt', 'build.log', 'th-server.log', 'th-server.err') {
             $p = Join-Path $env:RUNNER_TEMP $f
             if (Test-Path $p) { Copy-Item $p $d }
           }
