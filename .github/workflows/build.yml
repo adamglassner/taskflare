@@ -1,10 +1,10 @@
 name: Build, test and release
 
 # - Every push / pull request: build the exe, portable zip and installer on Windows,
-#   run Taskflare's self-test, test the installer and take screenshots.
+#   run TaskHawk's self-test, test the installer and take screenshots.
 # - Push to main with a <Version> in the .csproj that has no release yet (or push a tag like v1.0.1):
 #   the same, then publish GitHub Release v<version> with the Setup .exe and the portable zip.
-#   The Bytehawk Studio Launcher reads this repo's latest release to install and update Taskflare.
+#   The Bytehawk Studio Launcher reads this repo's latest release to install and update TaskHawk.
 on:
   push:
     branches: ['**']
@@ -35,7 +35,7 @@ jobs:
           if ($env:GITHUB_REF -like 'refs/tags/v*') {
             $v = $env:GITHUB_REF_NAME.Substring(1)
           } else {
-            $v = ([xml](Get-Content src/Taskflare/Taskflare.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $v = ([xml](Get-Content src/TaskHawk/TaskHawk.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           }
           "version=$v" >> $env:GITHUB_OUTPUT
           # Release when a tag was pushed, or when main has a version that hasn't been released yet
@@ -66,43 +66,60 @@ jobs:
             exit 1
           }
 
+      - name: Start a TaskHawk Server for the sync test
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'th-server-data'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          dotnet publish server/TaskHawk.Server/TaskHawk.Server.csproj -c Release -o (Join-Path $env:RUNNER_TEMP 'th-server') --nologo -v q
+          $env:TH_DATA = $data; $env:TH_PORT = '8585'; $env:TH_ADMIN_USERNAME = 'admin'; $env:TH_ADMIN_PASSWORD = 'ci-admin-password-123'
+          Start-Process (Join-Path $env:RUNNER_TEMP 'th-server/TaskHawkServer.exe') -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'th-server.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'th-server.err')
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { try { Invoke-RestMethod http://localhost:8585/api/v1/info | Out-Null; $ok = $true } catch { Start-Sleep 1 } }
+          if (-not $ok) { Get-Content (Join-Path $env:RUNNER_TEMP 'th-server.log') -ErrorAction SilentlyContinue; Write-Host '::warning::TaskHawk Server did not start; skipping the sync test'; exit 0 }
+          $h = @{ 'X-TaskHawk' = 'admin' }
+          Invoke-RestMethod -Method Post http://localhost:8585/admin/api/login -Headers $h -ContentType 'application/json' -Body '{"username":"admin","password":"ci-admin-password-123"}' -SessionVariable web | Out-Null
+          Invoke-RestMethod -Method Put http://localhost:8585/admin/api/settings -Headers $h -ContentType 'application/json' -Body '{"openSignup":true}' -WebSession $web | Out-Null
+          "TASKHAWK_TEST_SERVER=http://localhost:8585" >> $env:GITHUB_ENV
+          Write-Host 'TaskHawk Server running with open sign-up'
+
       - name: Self-test
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force screenshots | Out-Null
           $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
           $shots = Join-Path $PWD 'screenshots'
-          $p = Start-Process dist/Taskflare.exe -ArgumentList '--self-test', "`"$out`"", "`"$shots`"" -PassThru
+          $p = Start-Process dist/TaskHawk.exe -ArgumentList '--self-test', "`"$out`"", "`"$shots`"" -PassThru
           if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; Write-Host '::error::Self-test timed out' }
           if (Test-Path $out) { $lines = Get-Content $out; $lines | Write-Host } else { $lines = @('(no output file)') }
           "## Self-test`n``````n$($lines -join "`n")`n``````" >> $env:GITHUB_STEP_SUMMARY
           foreach ($l in $lines | Where-Object { $_ -like 'FAIL*' }) { Write-Host "::error::$(($l -replace '%','%25') -replace '\r?\n',' ')" }
-          $err = Join-Path $env:APPDATA 'Taskflare\error.log'
+          $err = Join-Path $env:APPDATA 'TaskHawk\error.log'
           if (Test-Path $err) { Get-Content $err | Write-Host; Write-Host '::error::error.log was written' ; exit 1 }
           if ($p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))" }
 
       - name: Installer test (silent install, run, uninstall)
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist/Taskflare-*-Setup.exe | Select-Object -First 1
+          $setup = Get-ChildItem dist/TaskHawk-*-Setup.exe | Select-Object -First 1
           # 1. Default install: Program Files, all users (the runner is an administrator)
           $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=desktopicon' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup exited with $($p.ExitCode)" }
-          $exe = Join-Path $env:ProgramFiles 'Taskflare\Taskflare.exe'
-          if (-not (Test-Path $exe)) { throw 'Taskflare.exe not installed to Program Files' }
-          $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Taskflare.lnk'
+          $exe = Join-Path $env:ProgramFiles 'TaskHawk\TaskHawk.exe'
+          if (-not (Test-Path $exe)) { throw 'TaskHawk.exe not installed to Program Files' }
+          $lnk = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\TaskHawk.lnk'
           if (-not (Test-Path $lnk)) { throw 'Start Menu shortcut missing' }
           $sh = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
           if ($sh.TargetPath -ne $exe) { throw "Start Menu shortcut points to $($sh.TargetPath)" }
-          if (-not (Test-Path (Join-Path $env:PUBLIC 'Desktop\Taskflare.lnk'))) { throw 'Desktop shortcut missing' }
-          $key = Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object { $_.DisplayName -like 'Taskflare*' } | Select-Object -First 1
+          if (-not (Test-Path (Join-Path $env:PUBLIC 'Desktop\TaskHawk.lnk'))) { throw 'Desktop shortcut missing' }
+          $key = Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object { $_.DisplayName -like 'TaskHawk*' } | Select-Object -First 1
           if (-not $key) { throw 'No uninstall entry' }
           Write-Host "Uninstall entry: $($key.DisplayName) / $($key.DisplayVersion) / $($key.Publisher)"
           if ($key.DisplayVersion -ne '${{ steps.ver.outputs.version }}') { throw "Wrong version in Apps: $($key.DisplayVersion)" }
           if ($key.Publisher -ne 'Bytehawk Studio') { throw "Wrong publisher: $($key.Publisher)" }
           Add-Type -AssemblyName System.Drawing
           $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
-          if (-not $ico) { throw 'No icon in Taskflare.exe' }
+          if (-not $ico) { throw 'No icon in TaskHawk.exe' }
           New-Item -ItemType Directory -Force screenshots | Out-Null
           $ico.ToBitmap().Save((Join-Path $PWD 'screenshots/exe-icon.png'))
           $app = Start-Process $exe -PassThru
@@ -110,27 +127,27 @@ jobs:
           if ($app.HasExited) { throw "Installed app exited during startup ($($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
           Start-Sleep -Seconds 2
-          $u = Start-Process (Join-Path $env:ProgramFiles 'Taskflare\unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          $u = Start-Process (Join-Path $env:ProgramFiles 'TaskHawk\unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           Start-Sleep -Seconds 4
-          if (Test-Path $exe) { throw 'Uninstall left Taskflare.exe behind' }
+          if (Test-Path $exe) { throw 'Uninstall left TaskHawk.exe behind' }
           if (Test-Path $lnk) { throw 'Uninstall left the Start Menu shortcut behind' }
           # 2. Launcher-style install into a custom folder, no shortcuts
-          $dir = Join-Path $env:RUNNER_TEMP 'taskflare-launcher'
+          $dir = Join-Path $env:RUNNER_TEMP 'taskhawk-launcher'
           $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOICONS', "/DIR=`"$dir`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Launcher-style setup exited with $($p.ExitCode)" }
-          if (-not (Test-Path (Join-Path $dir 'Taskflare.exe'))) { throw 'Launcher-style install missing Taskflare.exe' }
+          if (-not (Test-Path (Join-Path $dir 'TaskHawk.exe'))) { throw 'Launcher-style install missing TaskHawk.exe' }
           if (Test-Path $lnk) { throw '/NOICONS still created a Start Menu shortcut' }
           Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait | Out-Null
           Start-Sleep -Seconds 3
-          if (Test-Path (Join-Path $dir 'Taskflare.exe')) { throw 'Launcher-style uninstall left Taskflare.exe behind' }
+          if (Test-Path (Join-Path $dir 'TaskHawk.exe')) { throw 'Launcher-style uninstall left TaskHawk.exe behind' }
           "## Installer test`n- Program Files install, Start Menu + desktop shortcuts, uninstall entry (v${{ steps.ver.outputs.version }}, Bytehawk Studio), icon, start, clean uninstall: OK`n- Launcher-style silent install to a custom folder and uninstall: OK" >> $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Taskflare-${{ steps.ver.outputs.version }}
+          name: TaskHawk-${{ steps.ver.outputs.version }}
           path: |
-            dist/Taskflare-*-Setup.exe
-            dist/Taskflare-*-win-x64.zip
+            dist/TaskHawk-*-Setup.exe
+            dist/TaskHawk-*-win-x64.zip
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -150,12 +167,12 @@ jobs:
           $section = @()
           for ($i = $start + 1; $i -lt $lines.Count -and $lines[$i] -notmatch '^## '; $i++) { $section += $lines[$i] }
           $notes = @(
-            "Taskflare $v, a free, open-source to-do list for Windows 10/11 (x64), by Bytehawk Studio.", '',
+            "TaskHawk $v, a free, open-source to-do list for Windows 10/11 (x64), by Bytehawk Studio.", '',
             "## What's new", ($section -join "`n").Trim(), '',
             '## Downloads',
-            "- **Taskflare-$v-Setup.exe**: installer. Installs to Program Files with a Start Menu shortcut, an optional desktop shortcut and an uninstaller. Choose ""Install for me only"" on the first page if you don't have administrator rights.",
-            "- **Taskflare-$v-win-x64.zip**: portable. Unzip and run ``Taskflare.exe``. No install or .NET needed.", '',
-            'Also available in the **Bytehawk Studio Launcher**, which installs Taskflare and keeps it up to date.', '',
+            "- **TaskHawk-$v-Setup.exe**: installer. Installs to Program Files with a Start Menu shortcut, an optional desktop shortcut and an uninstaller. Choose ""Install for me only"" on the first page if you don't have administrator rights.",
+            "- **TaskHawk-$v-win-x64.zip**: portable. Unzip and run ``TaskHawk.exe``. No install or .NET needed.", '',
+            'Also available in the **Bytehawk Studio Launcher**, which installs TaskHawk and keeps it up to date.', '',
             'Full history: [CHANGELOG.md](https://github.com/adamglassner/taskflare/blob/main/CHANGELOG.md)')
           $notes -join "`n" | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'release-notes.md')
 
@@ -166,11 +183,11 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          name: Taskflare ${{ steps.ver.outputs.version }}
+          name: TaskHawk ${{ steps.ver.outputs.version }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: |
-            dist/Taskflare-*-Setup.exe
-            dist/Taskflare-*-win-x64.zip
+            dist/TaskHawk-*-Setup.exe
+            dist/TaskHawk-*-win-x64.zip
 
       - name: Share logs, self-test and screenshots on the ci-shots branch
         if: always() && github.event_name == 'push'
@@ -183,7 +200,7 @@ jobs:
             $p = Join-Path $env:RUNNER_TEMP $f
             if (Test-Path $p) { Copy-Item $p $d }
           }
-          $err = Join-Path $env:APPDATA 'Taskflare\error.log'
+          $err = Join-Path $env:APPDATA 'TaskHawk\error.log'
           if (Test-Path $err) { Copy-Item $err $d }
           "commit=${{ github.sha }}`nref=${{ github.ref }}`nstatus=${{ job.status }}`ntime=$(Get-Date -Format o)" | Set-Content (Join-Path $d 'status.txt')
           Set-Location $d

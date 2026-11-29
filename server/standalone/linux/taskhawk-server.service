@@ -1,0 +1,22 @@
+[Unit]
+Description=TaskHawk Server (sync for the TaskHawk to-do list)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=taskhawk
+Group=taskhawk
+WorkingDirectory=/opt/taskhawk-server
+ExecStart=/opt/taskhawk-server/TaskHawkServer
+Environment=TH_DATA=/var/lib/taskhawk-server
+Environment=TH_PORT=8585
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/taskhawk-server
+
+[Install]
+WantedBy=multi-user.target

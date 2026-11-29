@@ -1,7 +1,7 @@
-# Builds Taskflare:
-#   1. the self-contained single-file exe   -> dist\Taskflare.exe
-#   2. the portable zip                     -> dist\Taskflare-<version>-win-x64.zip
-#   3. the Inno Setup installer             -> dist\Taskflare-<version>-Setup.exe
+# Builds TaskHawk:
+#   1. the self-contained single-file exe   -> dist\TaskHawk.exe
+#   2. the portable zip                     -> dist\TaskHawk-<version>-win-x64.zip
+#   3. the Inno Setup installer             -> dist\TaskHawk-<version>-Setup.exe
 # Requirements: .NET 8 SDK (winget install Microsoft.DotNet.SDK.8)
 #               Inno Setup 6 (winget install JRSoftware.InnoSetup)
 #
@@ -15,7 +15,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$project = Join-Path $root 'src\Taskflare\Taskflare.csproj'
+$project = Join-Path $root 'src\TaskHawk\TaskHawk.csproj'
 $dist = Join-Path $root 'dist'
 $publish = Join-Path $dist 'publish'
 
@@ -42,13 +42,13 @@ if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
     -p:Version=$Version -p:AssemblyVersion="$Version.0" -p:FileVersion="$Version.0" -p:InformationalVersion=$Version `
     -o $publish
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
-Copy-Item (Join-Path $publish 'Taskflare.exe') (Join-Path $dist 'Taskflare.exe') -Force
-Write-Host "Built $dist\Taskflare.exe"
+Copy-Item (Join-Path $publish 'TaskHawk.exe') (Join-Path $dist 'TaskHawk.exe') -Force
+Write-Host "Built $dist\TaskHawk.exe"
 
 Write-Host '== Portable zip ==' -ForegroundColor Cyan
-$zip = Join-Path $dist "Taskflare-$Version-win-x64.zip"
+$zip = Join-Path $dist "TaskHawk-$Version-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $publish 'Taskflare.exe') -DestinationPath $zip
+Compress-Archive -Path (Join-Path $publish 'TaskHawk.exe') -DestinationPath $zip
 Write-Host "Built $zip"
 
 if ($SkipInstaller) { return }
@@ -61,6 +61,6 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found. Install it with: winget install JRSoftware.InnoSetup' }
 
-& $iscc "/DPublishDir=$publish" "/DMyAppVersion=$Version" (Join-Path $root 'installer\Taskflare.iss')
+& $iscc "/DPublishDir=$publish" "/DMyAppVersion=$Version" (Join-Path $root 'installer\TaskHawk.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compile failed' }
-Write-Host "Built $dist\Taskflare-$Version-Setup.exe" -ForegroundColor Green
+Write-Host "Built $dist\TaskHawk-$Version-Setup.exe" -ForegroundColor Green

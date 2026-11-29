@@ -1,0 +1,15 @@
+# TaskHawk Server with Docker Compose:  docker compose up -d   then open http://<this machine>:8585
+services:
+  taskhawk:
+    image: ghcr.io/adamglassner/taskhawk-server:latest
+    container_name: taskhawk-server
+    restart: unless-stopped
+    ports:
+      - "8585:8585"
+    volumes:
+      - ./taskhawk-data:/data
+    environment:
+      # Optional: create the first admin here instead of on the web panel's setup page
+      # TH_ADMIN_USERNAME: admin
+      # TH_ADMIN_PASSWORD: change-me-please
+      TZ: America/New_York

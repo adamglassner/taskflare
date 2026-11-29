@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-11-29)
+
+- **Taskflare is now TaskHawk.** New name, new program name (`TaskHawk.exe`) and release files. Updating keeps your tasks, lists and settings: they move from `%APPDATA%\Taskflare` to `%APPDATA%\TaskHawk` the first time TaskHawk starts, and the installer removes the old Taskflare program and shortcuts.
+- **Sync with your own TaskHawk Server.** The new *Sync & devices* page signs in to (or creates an account on) a TaskHawk Server you run yourself, keeps your tasks and lists the same on all your PCs, and shows your devices. Everything is end-to-end encrypted with your password before it leaves the PC. A recovery key gets you back in if you forget the password. Without a server TaskHawk works as before, with everything saved on this PC.
+- **TaskHawk Server** (new, released separately as `server-v1.0.0`): Windows installer, Docker image, or Linux service, with a web panel for accounts, invites, devices and backups. Also on the *Bytehawk Servers* page of the Bytehawk Studio Launcher.
+- A fresh, polished look in the Bytehawk style: a dark sidebar with a status card, Dark mode and Settings at the bottom, big page titles, rounded white cards, a status bar, and new floating dialogs that dim the window behind them.
+
 ## 1.1.1 (2026-11-11)
 
 - Fixed the date picker and the lightbulb suggestions showing boxes instead of text.
@@ -13,12 +20,12 @@
 
 ## 1.0.0 (2026-11-11)
 
-First release of Taskflare, a free and open-source to-do list for Windows 10 and 11 by Bytehawk Studio.
+First release of TaskHawk, a free and open-source to-do list for Windows 10 and 11 by Bytehawk Studio.
 
 - My Day, Important, Planned (grouped into Earlier, Today, Tomorrow, This week and Later) and Tasks, like Microsoft To Do, plus your own lists with a colour and an icon. Unlimited tasks and lists.
-- Todoist-style quick add: type "Call mom tomorrow 5pm #Personal p1" and Taskflare sets the date, time, list and priority. Also understands "every monday", "next week", "in 3 days", "nov 20", @labels and * for important.
+- Todoist-style quick add: type "Call mom tomorrow 5pm #Personal p1" and TaskHawk sets the date, time, list and priority. Also understands "every monday", "next week", "in 3 days", "nov 20", @labels and * for important.
 - Details pane for each task: steps, My Day, reminders, due date and time, repeat, priority, list, labels and notes.
-- Reminders pop up in the corner of the screen with Complete and Snooze, even when the window is closed (Taskflare keeps running in the notification area).
+- Reminders pop up in the corner of the screen with Complete and Snooze, even when the window is closed (TaskHawk keeps running in the notification area).
 - Repeating tasks (daily, weekdays, weekly, monthly, yearly), priorities, stars, sorting, search, drag to reorder and drag onto a list to move.
 - Lightbulb suggestions for My Day: overdue, due soon and recently added tasks.
 - Muse AI connector: lets Meta's Muse add, read and tick off your tasks. Built-in MCP server and JSON API with a secret key, plus a one-click public link through a free Cloudflare quick tunnel.
