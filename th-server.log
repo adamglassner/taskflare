@@ -1,0 +1,14 @@
+info: Program[0]
+      Created admin account admin from the environment
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://[::]:8585
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: D:\a\_temp\th-server\
+info: Program[0]
+      TaskHawk Server 1.0.0 (Standalone) - data in D:\a\_temp\th-server-data
+info: Program[0]
+      Web panel and sync: http://localhost:8585/
