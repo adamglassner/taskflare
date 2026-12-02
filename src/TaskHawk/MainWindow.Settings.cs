@@ -210,8 +210,8 @@ public partial class MainWindow
         head.Children.Add(names);
         about.Children.Add(head);
         var links = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        linkCard.Children.Add(Btn("Source code on GitHub", "", () => OpenUrl(AppInfo.RepoUrl)));
-        linkCard.Children.Add(Btn("Report a problem", "", () => OpenUrl(AppInfo.RepoUrl + "/issues")));
+        links.Children.Add(Btn("Source code on GitHub", "", () => OpenUrl(AppInfo.RepoUrl)));
+        links.Children.Add(Btn("Report a problem", "", () => OpenUrl(AppInfo.RepoUrl + "/issues")));
         about.Children.Add(links);
         var changes = ReadChangelog();
         if (changes != null)
