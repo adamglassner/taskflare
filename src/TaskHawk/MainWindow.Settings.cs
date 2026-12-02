@@ -113,8 +113,8 @@ public partial class MainWindow
 
         // ---------- Linked apps ----------
         host.Children.Add(Section("Linked apps"));
-        var links = Card();
-        links.Children.Add(Switch("Let other Bytehawk apps link tasks",
+        var linkCard = Card();
+        linkCard.Children.Add(Switch("Let other Bytehawk apps link tasks",
             "Apps like NoteHawk can link their checklist items to TaskHawk tasks, so ticking one off ticks off the other. Each app asks you first, and only ever sees the tasks it linked.",
             s.AppLinking, async v =>
             {
@@ -130,10 +130,10 @@ public partial class MainWindow
             {
                 var err = Ui.Text(LinkServer.Error, "Danger", 13);
                 err.Margin = new Thickness(0, 8, 0, 0);
-                links.Children.Add(err);
+                linkCard.Children.Add(err);
             }
             if (s.LinkedApps.Count == 0)
-                links.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk to link it."));
+                linkCard.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk to link it."));
             foreach (var a in s.LinkedApps.ToList())
             {
                 var row = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
@@ -157,10 +157,10 @@ public partial class MainWindow
                 info.Children.Add(Ui.Text(a.Name, "Text", 14, FontWeights.SemiBold));
                 info.Children.Add(Ui.Text($"{count} linked task{(count == 1 ? "" : "s")} · allowed {a.Added:MMM d}" + (a.LastUsed is DateTime u ? $" · last synced {SyncEngine.Ago(u)}" : ""), "TextSecondary", 12.5));
                 row.Children.Add(info);
-                links.Children.Add(row);
+                linkCard.Children.Add(row);
             }
         }
-        host.Children.Add(Wrap(links));
+        host.Children.Add(Wrap(linkCard));
 
         // ---------- Data ----------
         host.Children.Add(Section("Your data"));
@@ -210,8 +210,8 @@ public partial class MainWindow
         head.Children.Add(names);
         about.Children.Add(head);
         var links = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        links.Children.Add(Btn("Source code on GitHub", "", () => OpenUrl(AppInfo.RepoUrl)));
-        links.Children.Add(Btn("Report a problem", "", () => OpenUrl(AppInfo.RepoUrl + "/issues")));
+        linkCard.Children.Add(Btn("Source code on GitHub", "", () => OpenUrl(AppInfo.RepoUrl)));
+        linkCard.Children.Add(Btn("Report a problem", "", () => OpenUrl(AppInfo.RepoUrl + "/issues")));
         about.Children.Add(links);
         var changes = ReadChangelog();
         if (changes != null)
