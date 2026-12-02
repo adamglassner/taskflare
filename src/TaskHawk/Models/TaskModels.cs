@@ -84,6 +84,27 @@ public sealed class TaskItem : Notify
     public List<string> Labels { get; set; } = new();
     /// <summary>"app" when you added it, otherwise the AI that did: "claude", "chatgpt", "gemini", "grok", "muse", "siri", "alexa" or "ai".</summary>
     public string Source { get; set; } = "app";
+
+    // ---- Linked to another Bytehawk app (1.3): a checklist line in a NoteHawk note, for example ----
+    /// <summary>The app this task is linked to ("NoteHawk"), or null.</summary>
+    public string LinkApp { get => _linkApp; set { if (Set(ref _linkApp, string.IsNullOrEmpty(value) ? null : value)) Raise(nameof(IsLinked), nameof(LinkText), nameof(FromAi), nameof(AddedByName)); } }
+    /// <summary>That app's id for the linked item (unique per app).</summary>
+    public string LinkId { get; set; }
+    /// <summary>Opens the item in that app, e.g. notehawk://open?note=…&amp;item=….</summary>
+    public string LinkUrl { get; set; }
+    /// <summary>What it's linked to, for showing: the note's title.</summary>
+    public string LinkLabel { get => _linkLabel; set { if (Set(ref _linkLabel, value)) Raise(nameof(LinkText)); } }
+    private string _linkApp, _linkLabel;
+    [JsonIgnore] public bool IsLinked => !string.IsNullOrEmpty(LinkApp) && !string.IsNullOrEmpty(LinkId);
+    [JsonIgnore] public string LinkText => !IsLinked ? "" : string.IsNullOrWhiteSpace(LinkLabel) ? LinkApp : LinkLabel;
+
+    public void ClearLink()
+    {
+        LinkApp = null;
+        LinkId = null;
+        LinkUrl = null;
+        LinkLabel = null;
+    }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public bool Deleted { get; set; }
@@ -106,7 +127,7 @@ public sealed class TaskItem : Notify
     [JsonIgnore] public bool MyDayTag => _showMyDay && InMyDay;
 
     /// <summary>Added by an AI assistant through the connector.</summary>
-    [JsonIgnore] public bool FromAi => !string.IsNullOrEmpty(Source) && !string.Equals(Source, "app", StringComparison.OrdinalIgnoreCase);
+    [JsonIgnore] public bool FromAi => !IsLinked && !string.IsNullOrEmpty(Source) && !string.Equals(Source, "app", StringComparison.OrdinalIgnoreCase);
     [JsonIgnore] public string AddedByName => FromAi ? AiNames.Name(Source) : "";
     [JsonIgnore] public bool InMyDay => _myDay.HasValue && _myDay.Value.Date == DateTime.Today;
     [JsonIgnore] public bool HasDue => _due.HasValue;
@@ -207,6 +228,10 @@ public sealed class TaskItem : Notify
         foreach (var s in o.Steps ?? new()) Steps.Add(s);
         Labels = new List<string>(o.Labels ?? new());
         Source = o.Source ?? "app";
+        LinkApp = o.LinkApp;
+        LinkId = o.LinkId;
+        LinkUrl = o.LinkUrl;
+        LinkLabel = o.LinkLabel;
         CreatedAt = o.CreatedAt;
         UpdatedAt = o.UpdatedAt;
         Deleted = o.Deleted;
@@ -229,6 +254,11 @@ public sealed class TaskItem : Notify
             DueTime = DueTime,
             Source = Source,
             Labels = new List<string>(Labels),
+            // The next one stays linked (the note's line shows it as not done); the finished one lets go.
+            LinkApp = LinkApp,
+            LinkId = LinkId,
+            LinkUrl = LinkUrl,
+            LinkLabel = LinkLabel,
         };
         foreach (var s in Steps) t.Steps.Add(new TaskStep { Title = s.Title });
         return t;

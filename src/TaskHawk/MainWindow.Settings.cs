@@ -111,6 +111,57 @@ public partial class MainWindow
         host.Children.Add(Wrap(_museCard));
         RefreshMuseCard();
 
+        // ---------- Linked apps ----------
+        host.Children.Add(Section("Linked apps"));
+        var links = Card();
+        links.Children.Add(Switch("Let other Bytehawk apps link tasks",
+            "Apps like NoteHawk can link their checklist items to TaskHawk tasks, so ticking one off ticks off the other. Each app asks you first, and only ever sees the tasks it linked.",
+            s.AppLinking, async v =>
+            {
+                s.AppLinking = v;
+                SettingsService.Commit();
+                if (v && !App.IsSelfTest) await LinkServer.StartAsync(s.LinkPort);
+                else if (!v) await LinkServer.StopAsync();
+                BuildSettings();
+            }, save: false));
+        if (s.AppLinking)
+        {
+            if (LinkServer.Error != null)
+            {
+                var err = Ui.Text(LinkServer.Error, "Danger", 13);
+                err.Margin = new Thickness(0, 8, 0, 0);
+                links.Children.Add(err);
+            }
+            if (s.LinkedApps.Count == 0)
+                links.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk to link it."));
+            foreach (var a in s.LinkedApps.ToList())
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+                var remove = Btn("Remove", "", () =>
+                {
+                    if (!Confirm.Ask(this, $"Remove {a.Name}?", $"{a.Name} stops matching its items with TaskHawk. The tasks it linked stay here, and you can link it again from {a.Name} later.", "Remove", danger: false)) return;
+                    s.LinkedApps.Remove(a);
+                    SettingsService.Commit();
+                    BuildSettings();
+                });
+                DockPanel.SetDock(remove, Dock.Right);
+                row.Children.Add(remove);
+                var badge = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0) };
+                badge.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
+                var ic = new TextBlock { Text = "\uE70B", Style = Ui.S("Icon"), FontSize = 14 };
+                ic.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+                badge.Child = ic;
+                row.Children.Add(badge);
+                var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                int count = TaskStore.Tasks.Count(t => string.Equals(t.LinkApp, a.Name, StringComparison.OrdinalIgnoreCase));
+                info.Children.Add(Ui.Text(a.Name, "Text", 14, FontWeights.SemiBold));
+                info.Children.Add(Ui.Text($"{count} linked task{(count == 1 ? "" : "s")} · allowed {a.Added:MMM d}" + (a.LastUsed is DateTime u ? $" · last synced {SyncEngine.Ago(u)}" : ""), "TextSecondary", 12.5));
+                row.Children.Add(info);
+                links.Children.Add(row);
+            }
+        }
+        host.Children.Add(Wrap(links));
+
         // ---------- Data ----------
         host.Children.Add(Section("Your data"));
         var data = Card();
@@ -145,7 +196,7 @@ public partial class MainWindow
             try { Process.Start(new ProcessStartInfo(SettingsService.Folder) { UseShellExecute = true }); } catch { }
         }));
         data.Children.Add(dataButtons);
-        data.Children.Add(Hint("Syncing with the TaskHawk mobile app is coming later. Every task already has the ids and timestamps it needs to sync."));
+        data.Children.Add(Hint("To keep your tasks the same on more than one PC, use Sync & devices with your own TaskHawk Server."));
         host.Children.Add(Wrap(data));
 
         // ---------- About ----------

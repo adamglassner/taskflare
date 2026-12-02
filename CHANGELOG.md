@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- **Linked apps.** Other Bytehawk apps on your PC can link their items to TaskHawk tasks. First up is **NoteHawk** 0.4: link a checklist item in a note and it becomes a task here. Ticking it off in either app ticks it off in the other, renaming it renames both, and NoteHawk shows the task's due date next to the line. Each app asks first ("Allow NoteHawk to link tasks?") and only ever sees the tasks it linked. Manage them in Settings › Linked apps.
+- A linked task shows a little note tag in the list, and its details have **Open note** and **Unlink**.
+
 ## 1.2.0 (2026-11-29)
 
 - **Taskflare is now TaskHawk.** New name, new program name (`TaskHawk.exe`) and release files. Updating keeps your tasks, lists and settings: they move from `%APPDATA%\Taskflare` to `%APPDATA%\TaskHawk` the first time TaskHawk starts, and the installer removes the old Taskflare program and shortcuts.

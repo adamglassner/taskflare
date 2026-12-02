@@ -51,6 +51,11 @@ public sealed class AppSettings
     public bool MuseAutoTunnel { get; set; } = false;
     public string MuseLastPublicUrl { get; set; } = "";
 
+    // ---- Linked apps (1.3): other Bytehawk apps on this PC, such as NoteHawk, that link items to tasks ----
+    public bool AppLinking { get; set; } = true;
+    public int LinkPort { get; set; } = 47812;
+    public List<LinkedApp> LinkedApps { get; set; } = new();
+
     // ---- Window ----
     public double WinLeft { get; set; } = double.NaN;
     public double WinTop { get; set; } = double.NaN;
@@ -148,4 +153,13 @@ public static class SettingsService
         s.Accent ??= "Blue";
         s.CompleteSoundName ??= "Chime";
     }
+}
+
+/// <summary>An app the user allowed to link tasks. Only a hash of its token is kept.</summary>
+public sealed class LinkedApp
+{
+    public string Name { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public DateTime Added { get; set; } = DateTime.Now;
+    public DateTime? LastUsed { get; set; }
 }

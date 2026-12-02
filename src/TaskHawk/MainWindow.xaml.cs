@@ -47,6 +47,9 @@ public partial class MainWindow : Window
         TrayService.QuitRequested += () => Dispatcher.InvokeAsync(Quit);
         MuseServer.StatusChanged += () => Dispatcher.InvokeAsync(RefreshMuseCard);
         SyncEngine.StatusChanged += () => Dispatcher.InvokeAsync(UpdateSyncStatus);
+        LinkServer.AskToAllow = AskToLink;
+        LinkServer.Show = t => { BringToFront(); Reveal(t); ShowDetail(t); };
+        LinkServer.StatusChanged += () => Dispatcher.InvokeAsync(() => { if (_view == "settings") BuildSettings(); });
         ThemeManager.ThemeChanged += UpdateThemeButton;
         var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         clock.Tick += (_, _) => UpdateSyncStatus();
@@ -1132,7 +1135,56 @@ public partial class MainWindow : Window
         SetRow(DetailPriority, t.HasPriority ? t.PriorityText + (t.Priority == Priority.High ? "" : " priority") : "Set priority", t.HasPriority,
             t.Priority == Priority.High);
         SetRow(DetailList, "List: " + t.ListName, false);
+        DetailLinkCard.Visibility = t.IsLinked ? Visibility.Visible : Visibility.Collapsed;
+        if (t.IsLinked)
+        {
+            DetailLinkApp.Text = "LINKED TO " + t.LinkApp.ToUpperInvariant();
+            DetailLinkLabel.Text = string.IsNullOrWhiteSpace(t.LinkLabel) ? "A checklist item" : t.LinkLabel;
+            DetailLinkOpen.Content = t.LinkApp.Equals("NoteHawk", StringComparison.OrdinalIgnoreCase) ? "Open note" : "Open in " + t.LinkApp;
+            DetailLinkOpen.Visibility = string.IsNullOrEmpty(t.LinkUrl) ? Visibility.Collapsed : Visibility.Visible;
+            DetailLinkHint.Text = $"Ticking it off here ticks it off in {t.LinkApp} too, and the other way round. Changing its name changes it in both.";
+        }
         DetailCreated.Text = t.Completed && t.CompletedAt.HasValue ? "Completed " + Dates.Friendly(t.CompletedAt.Value).ToLowerInvariantFirst() : t.CreatedText;
+    }
+
+    private void DetailLinkOpen_Click(object sender, RoutedEventArgs e)
+    {
+        var t = _selected;
+        if (t?.LinkUrl == null) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(t.LinkUrl) { UseShellExecute = true }); }
+        catch { ShowInToast($"Couldn't open {t.LinkApp}. Is it installed on this PC?"); }
+    }
+
+    private void DetailLinkUnlink_Click(object sender, RoutedEventArgs e)
+    {
+        var t = _selected;
+        if (t == null || !t.IsLinked) return;
+        var app = t.LinkApp;
+        if (!Confirm.Ask(this, "Unlink this task?", $"The task stays in TaskHawk and the item stays in {app}, but they stop matching each other.", "Unlink", danger: false)) return;
+        t.ClearLink();
+        TaskStore.Update(t);
+        RenderDetail();
+        ShowInToast("Unlinked");
+    }
+
+    /// <summary>Asks whether another app may link tasks (from <see cref="LinkServer"/>).</summary>
+    private Task<bool> AskToLink(string app)
+    {
+        BringToFront();
+        var w = Ui.MakeDialog(this, $"Allow {app} to link tasks?", "\uE71B", $"{app} on this PC is asking to link with TaskHawk.", 460);
+        w.Body.Children.Add(Ui.Text($"{app} will be able to add tasks for the items you link, keep their names and checkmarks matched both ways, " +
+                                    "show their due dates, and see the names of your lists. It can't see or change any of your other tasks.", "TextSecondary", 13.5));
+        var tip = Ui.Text("You can stop it any time in Settings › Linked apps.", "TextSecondary", 12.5);
+        tip.Margin = new Thickness(0, 10, 0, 0);
+        w.Body.Children.Add(tip);
+        bool allowed = false;
+        var no = new Button { Content = "Don't allow", IsCancel = true };
+        var yes = new Button { Content = "Allow", IsDefault = true, Style = Ui.S("PrimaryButton") };
+        yes.Click += (_, _) => { allowed = true; w.Close(); };
+        no.Click += (_, _) => w.Close();
+        w.Body.Children.Add(Ui.Buttons(no, yes));
+        w.ShowDialog();
+        return Task.FromResult(allowed);
     }
 
     private static void SetRow(Button b, string text, bool on, bool danger = false)

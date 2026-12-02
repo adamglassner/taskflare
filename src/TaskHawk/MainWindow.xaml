@@ -32,6 +32,13 @@
                                            Foreground="{DynamicResource LowPillText}"/>
                             </StackPanel>
                         </Border>
+                        <Border Style="{StaticResource Pill}" Background="{DynamicResource AccentSoft}" Visibility="{Binding IsLinked, Converter={StaticResource BoolVis}}"
+                                ToolTip="Linked to a checklist item in another app">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70B;" Margin="0,1,4,0" Foreground="{DynamicResource Accent}"/>
+                                <TextBlock Text="{Binding LinkText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" MaxWidth="160" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Pill}" Background="{DynamicResource MuseSoft}" Visibility="{Binding FromAi, Converter={StaticResource BoolVis}}"
                                 ToolTip="{Binding CreatedText}">
                             <StackPanel Orientation="Horizontal">
@@ -453,6 +460,30 @@
                                     <TextBox x:Name="NewStepBox" Grid.Column="1" Style="{StaticResource BareBox}" Tag="Add step" FontSize="13.5" KeyDown="NewStep_KeyDown"/>
                                 </Grid>
                             </StackPanel>
+                        </Border>
+
+                        <!-- Linked item in another app (NoteHawk) -->
+                        <Border x:Name="DetailLinkCard" Style="{StaticResource Card}" CornerRadius="14" Margin="0,10,0,0" Padding="14,12" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="40"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,2,0,0">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE70B;" FontSize="13" Foreground="{DynamicResource Accent}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock x:Name="DetailLinkApp" Style="{StaticResource Overline}" Text="LINKED TO NOTEHAWK"/>
+                                    <TextBlock x:Name="DetailLinkLabel" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource Text}"/>
+                                    <TextBlock x:Name="DetailLinkHint" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,8" Foreground="{DynamicResource TextSecondary}"
+                                               Text="Ticking it off here ticks it off in the note too, and the other way round."/>
+                                    <WrapPanel>
+                                        <Button x:Name="DetailLinkOpen" Style="{StaticResource GhostButton}" Click="DetailLinkOpen_Click" Margin="0,0,8,0" Padding="12,5" MinHeight="32" Content="Open note"/>
+                                        <Button x:Name="DetailLinkUnlink" Style="{StaticResource GhostButton}" Click="DetailLinkUnlink_Click" Padding="12,5" MinHeight="32" Content="Unlink"
+                                                ToolTip="Keep this task, but stop matching it with the note"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Grid>
                         </Border>
 
                         <!-- My Day -->

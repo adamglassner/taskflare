@@ -204,6 +204,11 @@ public static class TaskStore
         t.ListColor = l?.Color ?? "#3B82F6";
     }
 
+    /// <summary>The task linked to an item in another app (including deleted ones, so the app hears about deletes).</summary>
+    public static TaskItem FindLinked(string app, string linkId, bool includeDeleted = false) =>
+        Data.Tasks.Where(t => (includeDeleted || !t.Deleted) && string.Equals(t.LinkApp, app, StringComparison.OrdinalIgnoreCase) && t.LinkId == linkId)
+                  .OrderBy(t => t.Deleted).ThenByDescending(t => t.UpdatedAt).FirstOrDefault();
+
     public static TaskItem Find(string id) => string.IsNullOrEmpty(id) ? null : Data.Tasks.FirstOrDefault(t => t.Id == id && !t.Deleted);
 
     /// <param name="aiSource">The assistant adding it ("claude", "chatgpt"…), or null when you add it.</param>
@@ -252,6 +257,7 @@ public static class TaskStore
                 next.Reminder = due.Date + t.Reminder.Value.TimeOfDay;
             // Don't repeat twice if it's un-ticked and ticked again.
             t.Repeat = Repeat.None;
+            if (t.IsLinked) t.ClearLink();
             Add(next);
         }
         Commit();

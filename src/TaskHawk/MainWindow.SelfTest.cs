@@ -514,6 +514,90 @@ public partial class MainWindow
             });
         }
 
+        await Test("Linked apps (NoteHawk link API)", async () =>
+        {
+            var ask = LinkServer.AskToAllow;
+            string asked = null;
+            LinkServer.AskToAllow = app => { asked = app; return Task.FromResult(true); };
+            await LinkServer.StartAsync(47912);
+            Assert(LinkServer.IsRunning, "link server running: " + LinkServer.Error);
+            using var http = new System.Net.Http.HttpClient { BaseAddress = new Uri($"http://localhost:{LinkServer.Port}/link/") };
+            async Task<System.Text.Json.Nodes.JsonNode> Call(string m, string path, object body = null, int expect = 200)
+            {
+                var req = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(m), path);
+                if (body != null) req.Content = new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json");
+                var res = await http.SendAsync(req);
+                var text = await res.Content.ReadAsStringAsync();
+                AreEqual(expect, (int)res.StatusCode, $"{m} {path}: {text}");
+                return System.Text.Json.Nodes.JsonNode.Parse(text);
+            }
+            var hello = await Call("GET", "hello");
+            AreEqual(false, hello["paired"].GetValue<bool>(), "not paired yet");
+            await Call("GET", "tasks", expect: 401);
+            var pair = await Call("POST", "pair", new { app = "NoteHawk" });
+            AreEqual("NoteHawk", asked, "asked the person");
+            http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", pair["token"].GetValue<string>());
+            AreEqual(true, (await Call("GET", "hello"))["paired"].GetValue<bool>(), "paired");
+
+            var lists = (System.Text.Json.Nodes.JsonArray)await Call("GET", "lists");
+            Assert(lists.Count == TaskStore.Lists.Count, "lists returned");
+            var trip = await Call("POST", "lists", new { name = "Lake trip" });
+            var tripId = trip["id"].GetValue<string>();
+            AreEqual(tripId, (await Call("POST", "lists", new { name = "lake trip" }))["id"].GetValue<string>(), "same list by name");
+
+            var made = await Call("PUT", "tasks/item-1", new { title = "Pack the tent", completed = false, list_id = tripId, label = "Packing list", url = "notehawk://open?note=1&item=item-1", create = true }, 201);
+            var t = TaskStore.FindLinked("NoteHawk", "item-1");
+            Assert(t != null && t.Title == "Pack the tent" && t.ListId == tripId && t.LinkLabel == "Packing list", "linked task made");
+            Assert(!t.FromAi && t.IsLinked, "linked, not counted as AI");
+            await Call("PUT", "tasks/item-2", new { title = "Lantern" }, 410); // not made without create
+            await Call("PUT", "tasks/item-1", new { completed = true, title = "Pack the big tent" });
+            Assert(t.Completed && t.Title == "Pack the big tent", "checked off and renamed from the note");
+            t.Due = DateTime.Today.AddDays(3);
+            TaskStore.Update(t);
+            var all = (System.Text.Json.Nodes.JsonArray)await Call("GET", "tasks");
+            AreEqual(1, all.Count, "one linked task");
+            AreEqual(DateTime.Today.AddDays(3).ToString("yyyy-MM-dd"), all[0]["due_date"].GetValue<string>(), "due date sent to the note");
+            TaskStore.SetCompleted(t, false);
+            AreEqual(false, ((System.Text.Json.Nodes.JsonArray)await Call("GET", "tasks"))[0]["completed"].GetValue<bool>(), "unticked in TaskHawk is seen");
+
+            ShowList(TaskStore.FindList(tripId));
+            await Settle(300);
+            await Call("POST", "show/item-1");
+            await Settle(400);
+            Assert(DetailLinkCard.Visibility == Visibility.Visible, "linked card in the detail pane");
+            await Shot("40-linked-task-light");
+            SettingsService.Current.Theme = ThemeMode.Dark;
+            SettingsService.Commit();
+            await Settle(300);
+            await Shot("41-linked-task-dark");
+            ShowSettings();
+            await Settle(300);
+            var sv = FindChild<System.Windows.Controls.ScrollViewer>(SettingsPage);
+            sv?.ScrollToVerticalOffset(1700);
+            await Settle(300);
+            await Shot("42-settings-linked-apps-dark");
+            SettingsService.Current.Theme = ThemeMode.Light;
+            SettingsService.Commit();
+
+            await Call("PUT", "tasks/item-3", new { title = "Sunscreen", create = true }, 201);
+            await Call("DELETE", "tasks/item-3");
+            var gone = ((System.Text.Json.Nodes.JsonArray)await Call("GET", "tasks")).First(x => x["link_id"].GetValue<string>() == "item-3");
+            AreEqual(true, gone["deleted"].GetValue<bool>(), "delete reported");
+            await Call("PUT", "tasks/item-3", new { completed = true }, 410);
+            await Call("DELETE", "tasks/item-1?keep=true");
+            Assert(!t.IsLinked && !t.Deleted, "unlinked but kept");
+
+            // Someone else: refused, and no token
+            LinkServer.AskToAllow = _ => Task.FromResult(false);
+            http.DefaultRequestHeaders.Authorization = null;
+            await Call("POST", "pair", new { app = "Sneaky" }, 403);
+            Assert(!SettingsService.Current.LinkedApps.Any(a => a.Name == "Sneaky"), "refused app not added");
+            LinkServer.AskToAllow = ask;
+            await LinkServer.StopAsync();
+            SettingsService.Current.LinkedApps.Clear();
+            ShowView("myday");
+        });
+
         await Test("Reminder pops up", async () =>
         {
             var t = TaskStore.Tasks.First(x => !x.Completed);

@@ -75,6 +75,7 @@ public partial class App : Application
         ReminderService.Start();
         if (!IsSelfTest && (background || SettingsService.Current.KeepRunningInTray)) TrayService.Show();
         if (!IsSelfTest && SettingsService.Current.MuseEnabled) await win.StartMuseAsync();
+        if (!IsSelfTest && SettingsService.Current.AppLinking) await LinkServer.StartAsync(SettingsService.Current.LinkPort);
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -83,6 +84,7 @@ public partial class App : Application
         try { SyncEngine.Stop(); } catch { }
         try { TunnelService.Stop(); } catch { }
         try { MuseServer.StopAsync().Wait(1500); } catch { }
+        try { LinkServer.StopAsync().Wait(1500); } catch { }
         try { TrayService.Dispose(); } catch { }
         base.OnExit(e);
     }
