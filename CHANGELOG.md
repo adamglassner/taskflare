@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- **Completed**, a new section in the sidebar under Tasks. Everything you check off moves there (ServiceNow tickets too, when they're closed or you tick them off), grouped into Today, Yesterday, Earlier this week, Earlier this month and Older, newest first, with the list each task came from. Uncheck one to put it back in its list. The sidebar shows how many you finished today, and the ⋯ menu has **Delete all completed tasks**.
+- Lists no longer show their completed tasks underneath; a "3 completed · see them in Completed" row takes you there instead (you can hide it from the ⋯ menu). Search still shows completed matches.
+
 ## 1.5.0
 
 - **Works with SnipHawk.** SnipHawk (the text expander) can link with TaskHawk too, and asks for a little more: to see your tasks (names, dates, lists) and tick them off. Then a ticket can become a task in one click, snippet reminders and logged calls land in TaskHawk, a snippet can list what's done on a ticket or today, and resolving a ticket in SnipHawk ticks off its tasks. TaskHawk says exactly what an app is asking for before you allow it, and Settings › Linked apps shows which apps can see your tasks.

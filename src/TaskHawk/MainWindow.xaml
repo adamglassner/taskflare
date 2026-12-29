@@ -234,6 +234,14 @@
                                 <TextBlock Text="Tasks" VerticalAlignment="Center"/>
                             </DockPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavCompleted" Style="{StaticResource SidebarNav}" GroupName="nav" Tag="completed" Click="Nav_Click">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource NavIcon}" Text="&#xE73E;"/>
+                                <TextBlock x:Name="CountCompleted" DockPanel.Dock="Right" FontSize="12.5" Foreground="{DynamicResource SidebarTextDim}" VerticalAlignment="Center"
+                                           ToolTip="Checked off today"/>
+                                <TextBlock Text="Completed" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </RadioButton>
 
                         <DockPanel Margin="12,18,4,6">
                             <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" Width="26" Height="26" FontSize="11"

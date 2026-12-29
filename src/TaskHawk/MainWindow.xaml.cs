@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         if (s.LastView.StartsWith("list:", StringComparison.Ordinal) && TaskStore.FindList(s.LastView[5..]) is TaskList last)
             ShowList(last);
         else
-            ShowView(s.LastView is "important" or "planned" or "muse" or "tasks" ? s.LastView : "myday");
+            ShowView(s.LastView is "important" or "planned" or "muse" or "tasks" or "completed" ? s.LastView : "myday");
 
         UpdateThemeButton();
         UpdateSyncStatus();
@@ -104,6 +104,7 @@ public partial class MainWindow : Window
         NavPlanned.IsChecked = view == "planned";
         NavMuse.IsChecked = view == "muse";
         NavTasks.IsChecked = view == "tasks";
+        NavCompleted.IsChecked = view == "completed";
         NavSync.IsChecked = false;
         NavSettings.IsChecked = false;
         if (view != "search" && SearchBox.Text.Length > 0)
@@ -112,7 +113,7 @@ public partial class MainWindow : Window
             SearchBox.Text = "";
         }
         SettingsPage.Visibility = Visibility.Collapsed;
-        if (view is "myday" or "important" or "planned" or "muse" or "tasks")
+        if (view is "myday" or "important" or "planned" or "muse" or "tasks" or "completed")
         {
             SettingsService.Current.LastView = view;
             SettingsService.Save();
@@ -125,7 +126,7 @@ public partial class MainWindow : Window
     {
         _view = "list";
         _activeList = l;
-        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = false;
+        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = false;
         foreach (var x in TaskStore.Lists) x.IsActive = x == l;
         if (SearchBox.Text.Length > 0) { _search = ""; SearchBox.Text = ""; }
         SettingsPage.Visibility = Visibility.Collapsed;
@@ -233,7 +234,7 @@ public partial class MainWindow : Window
             {
                 _view = "search";
                 SettingsPage.Visibility = Visibility.Collapsed;
-                NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = false;
+                NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = false;
                 NavSync.IsChecked = NavSettings.IsChecked = false;
                 foreach (var l in TaskStore.Lists) l.IsActive = false;
             }
@@ -241,7 +242,7 @@ public partial class MainWindow : Window
         }
         else if (_view == "search")
         {
-            ShowView(SettingsService.Current.LastView is "important" or "planned" or "muse" or "tasks" ? SettingsService.Current.LastView : "myday");
+            ShowView(SettingsService.Current.LastView is "important" or "planned" or "muse" or "tasks" or "completed" ? SettingsService.Current.LastView : "myday");
         }
     }
 
@@ -293,6 +294,7 @@ public partial class MainWindow : Window
             "planned" => all.Where(t => t.Due.HasValue),
             "muse" => all.Where(t => t.FromAi),
             "tasks" => all.Where(TaskStore.InInbox),
+            "completed" => all.Where(t => t.Completed),
             "list" => all.Where(t => t.ListId == _activeList?.Id),
             "search" => all.Where(t => Matches(t, _search)),
             _ => Enumerable.Empty<TaskItem>(),
@@ -378,15 +380,41 @@ public partial class MainWindow : Window
                 Group("week", "This week", open.Where(t => t.Due.Value.Date > today.AddDays(1) && t.Due.Value.Date <= weekEnd));
                 Group("later", "Later", open.Where(t => t.Due.Value.Date > weekEnd));
             }
+            else if (_view == "completed")
+            {
+                // Everything you've checked off, newest first, by when
+                void Group(string key, string text, IEnumerable<TaskItem> items)
+                {
+                    var list = items.ToList();
+                    if (list.Count == 0) return;
+                    var h = Header(key, text, list.Count);
+                    rows.Add(h);
+                    if (h.Expanded) rows.AddRange(list);
+                }
+                DateTime When(TaskItem t) => (t.CompletedAt ?? t.UpdatedAt).Date;
+                Group("c-today", "Today", done.Where(t => When(t) == today));
+                Group("c-yesterday", "Yesterday", done.Where(t => When(t) == today.AddDays(-1)));
+                Group("c-week", "Earlier this week", done.Where(t => When(t) < today.AddDays(-1) && When(t) >= today.AddDays(-6)));
+                Group("c-month", "Earlier this month", done.Where(t => When(t) < today.AddDays(-6) && When(t) >= today.AddDays(-30)));
+                Group("c-older", "Older", done.Where(t => When(t) < today.AddDays(-30)));
+            }
             else rows.AddRange(open);
 
-            if (done.Count > 0 && ShowCompleted)
+            if (done.Count > 0 && _view == "search")
             {
                 var h = Header("completed", "", done.Count, completed: true, defaultExpanded: false);
                 h.Text = h.Expanded ? "Completed" : $"+ {done.Count} completed task{(done.Count == 1 ? "" : "s")}";
                 h.ShowCount = h.Expanded;
                 rows.Add(h);
                 if (h.Expanded) rows.AddRange(done);
+            }
+            else if (done.Count > 0 && _view != "completed" && ShowCompleted)
+            {
+                // Checked-off tasks move to Completed; this row takes you there.
+                var h = Header("completed-link", "", done.Count, completed: true, defaultExpanded: false);
+                h.Text = $"{done.Count} completed · see them in Completed";
+                h.ShowCount = false;
+                rows.Add(h);
             }
 
             Sync(rows);
@@ -461,6 +489,14 @@ public partial class MainWindow : Window
                 emptyGlyph = _activeList?.Glyph ?? ""; emptyTitle = "Nothing here yet";
                 emptyText = "Add a task to this list above.";
                 break;
+            case "completed":
+                title = "Completed"; glyph = "\uE73E";
+                int todayDone = TaskStore.Tasks.Count(t => t.Completed && (t.CompletedAt ?? t.UpdatedAt).Date == today);
+                sub = $"{doneCount} completed task{(doneCount == 1 ? "" : "s")}" + (todayDone > 0 ? $" · {todayDone} today" : "");
+                emptyGlyph = "\uE73E"; emptyTitle = "Nothing completed yet";
+                emptyText = "Tasks you check off move here, newest first. Uncheck one to put it back in its list.";
+                canAdd = false;
+                break;
             case "search":
                 title = $"Searching for \"{_search}\""; glyph = "";
                 sub = $"{openCount + doneCount} result{(openCount + doneCount == 1 ? "" : "s")}";
@@ -480,6 +516,7 @@ public partial class MainWindow : Window
         else ViewGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         AddArea.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
         SuggestButton.Visibility = _view == "myday" ? Visibility.Visible : Visibility.Collapsed;
+        SortButton.Visibility = _view == "completed" ? Visibility.Collapsed : Visibility.Visible;
         EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyGlyph.Text = emptyGlyph;
         EmptyTitle.Text = emptyTitle;
@@ -498,6 +535,7 @@ public partial class MainWindow : Window
         CountPlanned.Text = C(open.Count(t => t.Due.HasValue));
         CountMuse.Text = C(open.Count(t => t.FromAi));
         CountTasks.Text = C(open.Count(TaskStore.InInbox));
+        CountCompleted.Text = C(TaskStore.Tasks.Count(t => t.Completed && (t.CompletedAt ?? t.UpdatedAt).Date == today));
     }
 
     private static string SortName(SortMode m) => m switch
@@ -514,6 +552,7 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is RowHeader h)
         {
+            if (h.Key.EndsWith("|completed-link", StringComparison.Ordinal)) { ShowView("completed"); return; }
             h.Expanded = !h.Expanded;
             RefreshView();
         }
@@ -818,9 +857,19 @@ public partial class MainWindow : Window
     private void More_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = PlacementMode.Bottom };
-        var show = new MenuItem { Header = ShowCompleted ? "Hide completed tasks" : "Show completed tasks", Icon = new TextBlock { Text = "" } };
-        show.Click += (_, _) => { ShowCompleted = !ShowCompleted; RefreshView(); };
-        menu.Items.Add(show);
+        if (_view == "completed")
+        {
+            var clear = new MenuItem { Header = "Delete all completed tasks…", Icon = new TextBlock { Text = "\uE74D" } };
+            clear.Click += (_, _) => DeleteCompleted();
+            clear.IsEnabled = TaskStore.Tasks.Any(t => t.Completed);
+            menu.Items.Add(clear);
+        }
+        else if (_view != "search")
+        {
+            var show = new MenuItem { Header = ShowCompleted ? "Hide the link to completed tasks" : "Show the link to completed tasks", Icon = new TextBlock { Text = "" } };
+            show.Click += (_, _) => { ShowCompleted = !ShowCompleted; RefreshView(); };
+            menu.Items.Add(show);
+        }
         var copy = new MenuItem { Header = "Copy list as text", Icon = new TextBlock { Text = "" } };
         copy.Click += (_, _) =>
         {
@@ -1407,11 +1456,27 @@ public partial class MainWindow : Window
         }, 8);
     }
 
+    private void DeleteCompleted()
+    {
+        var done = TaskStore.Tasks.Where(t => t.Completed).ToList();
+        if (done.Count == 0) return;
+        if (!Confirm.Ask(this, $"Delete {done.Count} completed task{(done.Count == 1 ? "" : "s")}?", "They're deleted for good, on this PC and on your other devices if you use sync. Open tasks aren't touched.", "Delete", danger: true)) return;
+        if (_selected != null && _selected.Completed) HideDetail();
+        foreach (var t in done) TaskStore.Delete(t);
+        TaskStore.Refresh();
+        RefreshView();
+        ShowInToast($"Deleted {done.Count} completed task{(done.Count == 1 ? "" : "s")}");
+    }
+
     /// <summary>Shows a task: switches to a view that has it and selects it.</summary>
     public void Reveal(TaskItem t)
     {
         if (t == null || t.Deleted) return;
-        if (!ViewTasks().Contains(t))
+        if (t.Completed && _view is not ("search" or "myday"))
+        {
+            if (_view != "completed") ShowView("completed");
+        }
+        else if (!ViewTasks().Contains(t))
         {
             var l = TaskStore.FindList(t.ListId);
             if (l != null) ShowList(l);

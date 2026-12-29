@@ -35,7 +35,7 @@ public partial class MainWindow
         CommitDetailText();
         HideDetail();
         _view = "sync";
-        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = false;
+        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = false;
         foreach (var l in TaskStore.Lists) l.IsActive = false;
         NavSync.IsChecked = true;
         _syncError = null;

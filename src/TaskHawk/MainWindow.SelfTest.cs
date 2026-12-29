@@ -618,6 +618,53 @@ public partial class MainWindow
             ShowView("myday");
         });
 
+        await Test("Completed section", async () =>
+        {
+            var list = TaskStore.Lists.First();
+            ShowList(list);
+            await Settle(200);
+            var t = new TaskItem { Title = "Swap the badge reader in Grand Rapids", ListId = list.Id };
+            TaskStore.Add(t);
+            await Settle(200);
+            Assert(_rows.Contains(t), "new task in its list");
+            TaskStore.SetCompleted(t, true);
+            await Settle(300);
+            Assert(!_rows.Contains(t), "checked-off task left its list");
+            var link = _rows.OfType<RowHeader>().FirstOrDefault(h => h.Key.EndsWith("|completed-link"));
+            Assert(link != null && link.Text.Contains("see them in Completed"), "link to Completed in the list");
+            await Shot("50-list-with-completed-link-light");
+            ShowView("completed");
+            await Settle(300);
+            Assert(NavCompleted.IsChecked == true, "Completed selected in the sidebar");
+            Assert(_rows.Contains(t), "task in Completed");
+            var today = _rows.OfType<RowHeader>().FirstOrDefault();
+            Assert(today != null && today.Text == "Today", "grouped under Today: " + today?.Text);
+            Assert(!_rows.OfType<TaskItem>().Any(x => !x.Completed), "only completed tasks");
+            Assert(CountCompleted.Text.Length > 0, "today's count in the sidebar");
+            Assert(AddArea.Visibility != Visibility.Visible, "no add box in Completed");
+            await Shot("51-completed-light");
+            SettingsService.Current.Theme = ThemeMode.Dark;
+            SettingsService.Commit();
+            await Settle(300);
+            await Shot("52-completed-dark");
+            SettingsService.Current.Theme = ThemeMode.Light;
+            SettingsService.Commit();
+            // Unchecking puts it back in its list
+            TaskStore.SetCompleted(t, false);
+            await Settle(300);
+            Assert(!_rows.Contains(t), "unchecked task left Completed");
+            ShowList(list);
+            await Settle(200);
+            Assert(_rows.Contains(t), "back in its list");
+            // A completed task revealed (from an app link, say) shows in Completed
+            TaskStore.SetCompleted(t, true);
+            Reveal(t);
+            await Settle(200);
+            AreEqual("completed", _view, "Reveal of a completed task");
+            TaskStore.Delete(t);
+            ShowView("myday");
+        });
+
         await Test("Reminder pops up", async () =>
         {
             var t = TaskStore.Tasks.First(x => !x.Completed);

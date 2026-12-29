@@ -20,7 +20,7 @@ public partial class MainWindow
         CommitDetailText();
         HideDetail();
         _view = "settings";
-        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = false;
+        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = false;
         foreach (var l in TaskStore.Lists) l.IsActive = false;
         NavSettings.IsChecked = true;
         BuildSettings();
