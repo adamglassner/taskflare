@@ -162,4 +162,6 @@ public sealed class LinkedApp
     public string TokenHash { get; set; } = "";
     public DateTime Added { get; set; } = DateTime.Now;
     public DateTime? LastUsed { get; set; }
+    /// <summary>1.5: the app may also see your other tasks (titles, dates) and tick them off, like SnipHawk for ServiceNow tickets.</summary>
+    public bool SeeAll { get; set; }
 }

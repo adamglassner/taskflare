@@ -56,6 +56,21 @@ function looksLikeSignIn(res) {
   return res.status === 401 || /<form[^>]+login|login\.do|name="user_name"|sso|saml/i.test(res.text.slice(0, 4000)) && res.text.trimStart().startsWith("<");
 }
 
+// ServiceNow's usual state names (JSONv2 gives the number, the CSV export gives the name).
+const STATES = {
+  incident: { 1: "New", 2: "In Progress", 3: "On Hold", 6: "Resolved", 7: "Closed", 8: "Canceled" },
+  sc_req_item: { "-5": "Pending", 1: "Open", 2: "Work in Progress", 3: "Closed Complete", 4: "Closed Incomplete", 7: "Closed Skipped" },
+  sc_task: { "-5": "Pending", 1: "Open", 2: "Work in Progress", 3: "Closed Complete", 4: "Closed Incomplete", 7: "Closed Skipped" },
+};
+
+/** "2" → "In Progress" (incident); names stay as they are; "" → "". */
+export function stateName(table, raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  if (/^-?\d+$/.test(s)) return STATES[table]?.[s] ?? "";
+  return s;
+}
+
 function fromRecord(table, r) {
   const v = (x) => (x && typeof x === "object" ? x.value ?? x.display_value ?? "" : x ?? "");
   const priority = parseInt(String(v(r.priority)).trim(), 10);
@@ -67,8 +82,32 @@ function fromRecord(table, r) {
     active: /^(true|1|yes)$/i.test(String(v(r.active)).trim()),
     priority: Number.isFinite(priority) ? priority : null,
     due: toDate(String(v(r.due_date))),
+    state: stateName(table, v(r.state)),
   };
 }
+
+/**
+ * When each of your tickets' SLAs runs out (the earliest active one), by ticket sys_id: { sys1: "2026-12-30" }.
+ * Used as the task's due date when the ticket has none. Quietly returns {} if your ServiceNow doesn't allow it.
+ */
+export async function readSlaDue(instance, get) {
+  const q = encodeURIComponent(`active=true^task.${ME}^ORDERBYplanned_end_time`);
+  try {
+    const res = await get(`${instance}/task_sla.do?JSONv2&sysparm_action=getRecords&sysparm_record_count=500&sysparm_query=${q}`);
+    if (res.status !== 200 || !res.text.trim().startsWith("{")) return {};
+    const data = JSON.parse(res.text);
+    const out = {};
+    for (const r of data.records ?? []) {
+      const task = typeof r.task === "object" ? r.task?.value : r.task;
+      const end = toDate(String((typeof r.planned_end_time === "object" ? r.planned_end_time?.value : r.planned_end_time) ?? ""));
+      if (task && end && (!out[task] || end < out[task])) out[task] = end;
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/** The task's tag in TaskHawk: the ticket number and its state, "INC0012345 · In Progress". */
+export const ticketLabel = (t) => (t.state ? `${t.number} · ${t.state}` : t.number);
 
 /** "2026-12-30 17:00:00" → "2026-12-30"; other formats (display values) → null unless they start with a date. */
 function toDate(s) {
@@ -121,11 +160,11 @@ export async function pushToTaskHawk(instance, tickets, th, memory, listName = "
         listId = l.status === 200 ? l.body.id : "";
       }
       const r = await th("PUT", `tasks/${encodeURIComponent(id)}`, {
-        title: taskTitle(t), completed: false, list_id: listId, label: t.number, url: ticketUrl(instance, t),
+        title: taskTitle(t), completed: false, list_id: listId, label: ticketLabel(t), url: ticketUrl(instance, t),
         due_date: t.due, important, create: true,
       });
       if (r.status === 200 || r.status === 201) {
-        memory[id] = { active: true, title: t.title, due: t.due, important };
+        memory[id] = { active: true, title: t.title, due: t.due, important, state: t.state };
         if (r.status === 201) result.added++;
       }
       continue;
@@ -138,11 +177,12 @@ export async function pushToTaskHawk(instance, tickets, th, memory, listName = "
     if (was.title !== t.title) body.title = taskTitle(t);
     if ((was.due ?? null) !== (t.due ?? null)) body.due_date = t.due;
     if (was.important !== important) body.important = important;
+    if ((was.state ?? "") !== (t.state ?? "") && t.state) body.label = ticketLabel(t);
     if (Object.keys(body).length === 0) continue;
     const r = await th("PUT", `tasks/${encodeURIComponent(id)}`, body);
     if (r.status === 410) { memory[id] = { ...was, gone: true }; continue; }
     if (r.status === 200) {
-      memory[id] = { active: t.active, title: t.title, due: t.due, important };
+      memory[id] = { active: t.active, title: t.title, due: t.due, important, state: t.state };
       if (!("completed" in body)) result.updated++;
     }
   }

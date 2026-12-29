@@ -30,6 +30,11 @@ namespace TaskHawk.Services;
 ///   PUT    /link/tasks/{linkId} { title, completed, list_id?, label?, url?, due_date?, important?, notes?, create? }  → the task (410 if it was deleted)
 ///   DELETE /link/tasks/{linkId}[?keep=true] → deletes the task (or with keep=true just unlinks it)
 ///   POST   /link/show/{linkId}             → shows the task in TaskHawk
+///
+/// 1.5: an app can ask for more when it links ({ app, see_all: true }), and the person is told so. Then it may also use
+///   GET    /link/all?label=&due=today&done=today → your tasks, any app's (title, dates, list, label), read only
+///   POST   /link/complete?label=INC0012345 → ticks off the open tasks for that label (or whose title starts with it)
+/// and PUT /link/tasks/{linkId} takes due_time ("14:30") and reminder ("2026-12-30T09:00") too.
 /// </summary>
 public static class LinkServer
 {
@@ -42,6 +47,9 @@ public static class LinkServer
 
     /// <summary>Asks the person whether an app may link (set by the main window). Returns true to allow.</summary>
     public static Func<string, Task<bool>> AskToAllow { get; set; }
+
+    /// <summary>True while asking about an app that wants to see all tasks (so the question can say so).</summary>
+    public static bool AskingForAll { get; private set; }
 
     /// <summary>Shows a linked task (set by the main window).</summary>
     public static Action<TaskItem> Show { get; set; }
@@ -152,7 +160,7 @@ public static class LinkServer
 
         if (what == "hello" && method == "GET")
         {
-            await Json(ctx, 200, new JsonObject { ["app"] = "TaskHawk", ["version"] = AppInfo.Version, ["paired"] = app != null, ["linking"] = SettingsService.Current.AppLinking });
+            await Json(ctx, 200, new JsonObject { ["app"] = "TaskHawk", ["version"] = AppInfo.Version, ["paired"] = app != null, ["see_all"] = app?.SeeAll == true, ["linking"] = SettingsService.Current.AppLinking });
             return;
         }
         if (!SettingsService.Current.AppLinking)
@@ -191,6 +199,13 @@ public static class LinkServer
         if (d == null) { await Json(ctx, 503, new JsonObject { ["error"] = "TaskHawk is closing." }); return; }
         var id = seg.Length > 2 ? Uri.UnescapeDataString(seg[2]) : null;
         bool keep = ctx.Request.Query["keep"].ToString() is "1" or "true";
+        if ((what == "all" || what == "complete") && !app.SeeAll)
+        {
+            await Json(ctx, 403, new JsonObject { ["error"] = $"{app.Name} can only see its own tasks. Link it again and allow it to see your tasks." });
+            return;
+        }
+        var q = ctx.Request.Query;
+        string label = q["label"].ToString().Trim(), due = q["due"].ToString(), done = q["done"].ToString();
 
         var (status, result) = await d.InvokeAsync(() =>
         {
@@ -203,6 +218,8 @@ public static class LinkServer
                 ("tasks", "PUT" or "PATCH", not null) => Upsert(app.Name, id, body),
                 ("tasks", "DELETE", not null) => Remove(app.Name, id, keep),
                 ("show", "POST", not null) => ShowTask(app.Name, id),
+                ("all", "GET", null) => (200, AllJson(label, due, done)),
+                ("complete", "POST", null) => CompleteLabel(label),
                 _ => (404, new JsonObject { ["error"] = "Unknown endpoint." }),
             };
         });
@@ -222,10 +239,12 @@ public static class LinkServer
     private static async Task Pair(HttpContext ctx)
     {
         string name;
+        bool seeAll = false;
         try
         {
             var node = await JsonNode.ParseAsync(ctx.Request.Body);
             name = node?["app"]?.GetValue<string>()?.Trim();
+            seeAll = node?["see_all"] is JsonValue sa && sa.TryGetValue(out bool b) && b;
         }
         catch { name = null; }
         if (string.IsNullOrEmpty(name) || name.Length > 40 || !name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '.'))
@@ -248,7 +267,9 @@ public static class LinkServer
                 var d = System.Windows.Application.Current?.Dispatcher;
                 var ask = AskToAllow;
                 if (d == null || ask == null) { await Json(ctx, 503, new JsonObject { ["error"] = "TaskHawk isn't ready yet. Try again in a moment." }); return; }
-                allowed = await await d.InvokeAsync(() => ask(name));
+                AskingForAll = seeAll;
+                try { allowed = await await d.InvokeAsync(() => ask(name)); }
+                finally { AskingForAll = false; }
             }
             if (!allowed)
             {
@@ -261,11 +282,11 @@ public static class LinkServer
             {
                 var list = SettingsService.Current.LinkedApps;
                 list.RemoveAll(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                list.Add(new LinkedApp { Name = name, TokenHash = Hash(token) });
+                list.Add(new LinkedApp { Name = name, TokenHash = Hash(token), SeeAll = seeAll });
                 SettingsService.Commit();
                 StatusChanged?.Invoke();
             });
-            await Json(ctx, 200, new JsonObject { ["token"] = token, ["app"] = "TaskHawk", ["version"] = AppInfo.Version });
+            await Json(ctx, 200, new JsonObject { ["token"] = token, ["app"] = "TaskHawk", ["version"] = AppInfo.Version, ["see_all"] = seeAll });
         }
         finally
         {
@@ -305,7 +326,45 @@ public static class LinkServer
         ["important"] = t.Important,
         ["updated"] = t.UpdatedAt.ToUniversalTime().ToString("O"),
         ["deleted"] = t.Deleted,
+        ["completed_at"] = t.CompletedAt?.ToString("yyyy-MM-ddTHH:mm"),
+        ["label"] = t.LinkLabel,
+        ["url"] = t.LinkUrl,
+        ["app"] = t.LinkApp,
     };
+
+    /// <summary>A task matches a label (a ticket number) by its link label, or a title that starts with or contains it.</summary>
+    private static bool Matches(TaskItem t, string label) =>
+        string.IsNullOrEmpty(label)
+        || string.Equals(t.LinkLabel, label, StringComparison.OrdinalIgnoreCase)
+        || (t.LinkLabel ?? "").StartsWith(label + " ", StringComparison.OrdinalIgnoreCase)
+        || (t.Title ?? "").Contains(label, StringComparison.OrdinalIgnoreCase);
+
+    private static JsonArray AllJson(string label, string due, string done)
+    {
+        var today = DateTime.Today;
+        var a = new JsonArray();
+        foreach (var t in TaskStore.Data.Tasks.Where(t => !t.Deleted && Matches(t, label)))
+        {
+            if (due == "today" && (t.Completed || t.Due == null || t.Due.Value.Date > today)) continue;
+            if (done == "today" && (!t.Completed || t.CompletedAt == null || t.CompletedAt.Value.Date != today)) continue;
+            a.Add(TaskJson(t));
+            if (a.Count >= 300) break;
+        }
+        return a;
+    }
+
+    private static (int, JsonNode) CompleteLabel(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label) || label.Length < 3) return (400, new JsonObject { ["error"] = "Say which label: ?label=INC0012345" });
+        int n = 0;
+        foreach (var t in TaskStore.Data.Tasks.Where(t => !t.Deleted && !t.Completed && Matches(t, label)).ToList())
+        {
+            TaskStore.SetCompleted(t, true);
+            n++;
+        }
+        if (n > 0) TaskStore.Refresh();
+        return (200, new JsonObject { ["completed"] = n });
+    }
 
     private static JsonArray TasksJson(string app)
     {
@@ -362,6 +421,14 @@ public static class LinkServer
         if (body.ContainsKey("due_date"))
             t.Due = DateTime.TryParseExact(Str(body, "due_date"), "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var due) ? due.Date : null;
         if (body["important"] is JsonValue imp && imp.TryGetValue(out bool important)) t.Important = important;
+        // 1.5: a time on the due date, and a reminder
+        if (body.ContainsKey("due_time"))
+            t.DueTime = TimeSpan.TryParseExact(Str(body, "due_time") ?? "", @"hh\:mm", null, out var dt) ? dt : null;
+        if (body.ContainsKey("reminder"))
+        {
+            t.Reminder = DateTime.TryParseExact(Str(body, "reminder") ?? "", "yyyy-MM-ddTHH:mm", null, System.Globalization.DateTimeStyles.None, out var rem) ? rem : null;
+            t.ReminderFired = false;
+        }
         if (Str(body, "notes") is { } notes) t.Notes = notes.Length > 4000 ? notes[..4000] : notes;
     }
 

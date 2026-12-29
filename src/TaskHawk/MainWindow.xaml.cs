@@ -1176,10 +1176,13 @@ public partial class MainWindow : Window
     {
         BringToFront();
         bool sn = app.Equals("ServiceNow", StringComparison.OrdinalIgnoreCase);
+        bool all = LinkServer.AskingForAll;
         var w = Ui.MakeDialog(this, sn ? "Allow the ServiceNow extension?" : $"Allow {app} to link tasks?", "\uE71B",
             sn ? "The TaskHawk for ServiceNow extension in your browser is asking to link with TaskHawk." : $"{app} on this PC is asking to link with TaskHawk.", 460);
         w.Body.Children.Add(Ui.Text(sn
             ? "It will add a task for each ServiceNow ticket assigned to you, tick it off when the ticket is closed, and see the names of your lists. It can't see or change any of your other tasks, and nothing goes back to ServiceNow."
+            : all
+            ? $"{app} will be able to add tasks, and also see your tasks (their names, dates and lists) and tick them off, for example a ticket's tasks when you resolve it. It can't delete or rename tasks it didn't add."
             : $"{app} will be able to add tasks for the items you link, keep their names and checkmarks matched both ways, " +
               "show their due dates, and see the names of your lists. It can't see or change any of your other tasks.", "TextSecondary", 13.5));
         var tip = Ui.Text("You can stop it any time in Settings › Linked apps.", "TextSecondary", 12.5);

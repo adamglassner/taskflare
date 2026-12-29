@@ -1,5 +1,5 @@
 // TaskHawk for ServiceNow: runs in the browser, finds your ServiceNow and TaskHawk, and syncs every few minutes.
-import { TABLES, readTable, pushToTaskHawk, findTaskHawk, SignInError } from "./sync.js";
+import { TABLES, readTable, readSlaDue, pushToTaskHawk, findTaskHawk, SignInError } from "./sync.js";
 
 const DEFAULTS = {
   instance: "",            // https://yourcompany.service-now.com
@@ -142,6 +142,11 @@ async function syncNow() {
         const { method, tickets: list } = await readTable(s.instance, table, get_);
         methods.add(method);
         tickets.push(...list);
+      }
+      // A due date from the SLA when the ticket has none
+      if (s.slaDue !== false && tickets.some((t) => t.active && !t.due)) {
+        const sla = await readSlaDue(s.instance, get_);
+        for (const t of tickets) if (!t.due && sla[t.sysId]) t.due = sla[t.sysId];
       }
       const memory = s.memory ?? {};
       const counts = await pushToTaskHawk(s.instance, tickets, thClient(found.port, s.token), memory, s.listName || "ServiceNow");

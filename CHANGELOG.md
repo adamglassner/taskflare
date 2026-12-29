@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- **Works with SnipHawk.** SnipHawk (the text expander) can link with TaskHawk too, and asks for a little more: to see your tasks (names, dates, lists) and tick them off. Then a ticket can become a task in one click, snippet reminders and logged calls land in TaskHawk, a snippet can list what's done on a ticket or today, and resolving a ticket in SnipHawk ticks off its tasks. TaskHawk says exactly what an app is asking for before you allow it, and Settings › Linked apps shows which apps can see your tasks.
+- **TaskHawk for ServiceNow 1.5:** each task's tag shows the ticket's state ("INC0012345 · In Progress") and follows it as it changes, and tickets without a due date take one from their SLA.
+- Linked apps can set a time on the due date and a reminder.
+
 ## 1.4.1
 
 - **TaskHawk for ServiceNow:** fixed "TaskHawk doesn't know this extension any more" right after choosing Allow. The extension checked whether it was linked without showing TaskHawk its token, so TaskHawk always said no.

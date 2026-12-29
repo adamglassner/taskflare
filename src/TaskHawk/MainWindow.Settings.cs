@@ -133,7 +133,7 @@ public partial class MainWindow
                 linkCard.Children.Add(err);
             }
             if (s.LinkedApps.Count == 0)
-                linkCard.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk. For ServiceNow tickets, add the TaskHawk for ServiceNow extension from the Bytehawk Studio Launcher's Browser Extensions page."));
+                linkCard.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk. For ServiceNow tickets, add the TaskHawk for ServiceNow extension from the Bytehawk Studio Launcher's Browser Extensions page. In SnipHawk, open Settings › TaskHawk."));
             foreach (var a in s.LinkedApps.ToList())
             {
                 var row = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
@@ -155,7 +155,7 @@ public partial class MainWindow
                 var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 int count = TaskStore.Tasks.Count(t => string.Equals(t.LinkApp, a.Name, StringComparison.OrdinalIgnoreCase));
                 info.Children.Add(Ui.Text(a.Name, "Text", 14, FontWeights.SemiBold));
-                info.Children.Add(Ui.Text($"{count} linked task{(count == 1 ? "" : "s")} · allowed {a.Added:MMM d}" + (a.LastUsed is DateTime u ? $" · last synced {SyncEngine.Ago(u)}" : ""), "TextSecondary", 12.5));
+                info.Children.Add(Ui.Text($"{count} linked task{(count == 1 ? "" : "s")}" + (a.SeeAll ? " · can see your tasks" : "") + $" · allowed {a.Added:MMM d}" + (a.LastUsed is DateTime u ? $" · last synced {SyncEngine.Ago(u)}" : ""), "TextSecondary", 12.5));
                 row.Children.Add(info);
                 linkCard.Children.Add(row);
             }

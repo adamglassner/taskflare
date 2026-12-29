@@ -587,6 +587,26 @@ public partial class MainWindow
             await Call("DELETE", "tasks/item-1?keep=true");
             Assert(!t.IsLinked && !t.Deleted, "unlinked but kept");
 
+            // 1.5: own-tasks apps can't see everything; see_all apps can, and can tick off by label
+            await Call("GET", "all", expect: 403);
+            bool askedAll = false;
+            LinkServer.AskToAllow = app => { askedAll = LinkServer.AskingForAll; return Task.FromResult(true); };
+            var pair2 = await Call("POST", "pair", new { app = "SnipHawk", see_all = true });
+            Assert(askedAll && pair2["see_all"].GetValue<bool>(), "asked for all tasks");
+            http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", pair2["token"].GetValue<string>());
+            var other = TaskStore.Add(new TaskItem { Title = "INC0012345: Printer jam", Due = DateTime.Today });
+            await Call("PUT", "tasks/sh-1", new { title = "Call Dan back", label = "INC0012345", due_date = DateTime.Today.ToString("yyyy-MM-dd"), due_time = "14:30", reminder = DateTime.Today.AddDays(1).ToString("yyyy-MM-dd") + "T09:00", create = true }, 201);
+            var shTask = TaskStore.FindLinked("SnipHawk", "sh-1");
+            Assert(shTask.DueTime == new TimeSpan(14, 30, 0) && shTask.Reminder == DateTime.Today.AddDays(1).AddHours(9), "due time and reminder set");
+            var forTicket = (System.Text.Json.Nodes.JsonArray)await Call("GET", "all?label=INC0012345");
+            AreEqual(2, forTicket.Count, "both tasks for the ticket");
+            var dueToday = (System.Text.Json.Nodes.JsonArray)await Call("GET", "all?due=today&label=INC0012345");
+            AreEqual(2, dueToday.Count, "due today");
+            AreEqual(2, (await Call("POST", "complete?label=INC0012345"))["completed"].GetValue<int>(), "ticked off by ticket");
+            Assert(other.Completed && shTask.Completed, "both ticked off");
+            AreEqual(2, ((System.Text.Json.Nodes.JsonArray)await Call("GET", "all?done=today&label=INC0012345")).Count, "done today");
+            TaskStore.Delete(other);
+
             // Someone else: refused, and no token
             LinkServer.AskToAllow = _ => Task.FromResult(false);
             http.DefaultRequestHeaders.Authorization = null;

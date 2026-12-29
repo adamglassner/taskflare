@@ -2,7 +2,7 @@
 // With TASKHAWK_TEST=1 (and TaskHawk running with TASKHAWK_AUTO_ALLOW_LINKS=1) it also syncs into a real TaskHawk.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readTable, pushToTaskHawk, parseCsv, findTaskHawk, linkId, SignInError, QUERY } from "../sync.js";
+import { readTable, readSlaDue, pushToTaskHawk, parseCsv, findTaskHawk, linkId, stateName, ticketLabel, SignInError, QUERY } from "../sync.js";
 
 const SN = "https://example.service-now.com";
 
@@ -15,7 +15,7 @@ test("JSONv2: reads raw records", async () => {
   const { method, tickets } = await readTable(SN, "incident", get);
   assert.equal(method, "JSONv2");
   assert.equal(tickets.length, 2);
-  assert.deepEqual(tickets[0], { table: "incident", sysId: "sys1", number: "INC001", title: "Printer 1 jammed", active: true, priority: 3, due: null });
+  assert.deepEqual(tickets[0], { table: "incident", sysId: "sys1", number: "INC001", title: "Printer 1 jammed", active: true, priority: 3, due: null, state: "In Progress" });
   assert.equal(tickets[1].active, false);
   assert.equal(tickets[1].priority, 1);
   assert.equal(tickets[1].due, "2026-12-30");
@@ -29,7 +29,7 @@ test("CSV export when JSONv2 is turned off", async () => {
     : { status: 200, type: "text/csv", text: '"sys_id","number","short_description","active","state","priority","due_date","sys_updated_on"\r\n"a1","RITM0010","New laptop, ""14 inch""","true","Work in Progress","2 - High","2027-01-04 08:00:00","x"\r\n' };
   const { method, tickets } = await readTable(SN, "sc_req_item", get);
   assert.equal(method, "CSV export");
-  assert.deepEqual(tickets[0], { table: "sc_req_item", sysId: "a1", number: "RITM0010", title: 'New laptop, "14 inch"', active: true, priority: 2, due: "2027-01-04" });
+  assert.deepEqual(tickets[0], { table: "sc_req_item", sysId: "a1", number: "RITM0010", title: 'New laptop, "14 inch"', active: true, priority: 2, due: "2027-01-04", state: "Work in Progress" });
 });
 
 test("Signed out: says so", async () => {
@@ -155,4 +155,23 @@ test("Real TaskHawk: link, add, tick off, deleted", { skip: process.env.TASKHAWK
   assert.equal((await th("DELETE", `tasks/${encodeURIComponent(linkId(t2))}`)).status, 200);
   await pushToTaskHawk(SN, [{ ...t2, title: "New hire laptop (Dell)" }], th, memory);
   assert.equal(memory[linkId(t2)].gone, true);
+});
+
+test("States: names from numbers, labels with the state", () => {
+  assert.equal(stateName("incident", "6"), "Resolved");
+  assert.equal(stateName("sc_task", "-5"), "Pending");
+  assert.equal(stateName("sc_req_item", "Work in Progress"), "Work in Progress");
+  assert.equal(stateName("incident", "99"), "");
+  assert.equal(ticketLabel({ number: "INC1", state: "On Hold" }), "INC1 · On Hold");
+  assert.equal(ticketLabel({ number: "INC1", state: "" }), "INC1");
+});
+
+test("SLA due dates: earliest per ticket, quiet when not allowed", async () => {
+  const get = async () => records([
+    { task: "sys1", planned_end_time: "2027-01-03 10:00:00" },
+    { task: { value: "sys1" }, planned_end_time: "2027-01-02 09:00:00" },
+    { task: "sys2", planned_end_time: "" },
+  ]);
+  assert.deepEqual(await readSlaDue(SN, get), { sys1: "2027-01-02" });
+  assert.deepEqual(await readSlaDue(SN, async () => ({ status: 403, type: "text/html", text: "<html>" })), {});
 });
