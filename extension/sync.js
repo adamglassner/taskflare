@@ -22,33 +22,47 @@ export const QUERY = `${ME}^active=true^NQ${ME}^active=false^sys_updated_onRELAT
 export class SignInError extends Error {}
 
 /** Reads one table's tickets. get(url) → { status, type, text } fetched with the browser's ServiceNow session. */
-export async function readTable(instance, table, get) {
+export async function readTable(instance, table, get, prefer = "") {
   const q = encodeURIComponent(QUERY);
-  // 1. JSONv2 (raw values)
-  const json = await get(`${instance}/${table}.do?JSONv2&sysparm_action=getRecords&sysparm_record_count=250&sysparm_query=${q}`);
-  if (looksLikeSignIn(json)) throw new SignInError("Sign in to ServiceNow in this browser.");
-  if (json.status === 200 && json.text.trim().startsWith("{")) {
-    try {
-      const data = JSON.parse(json.text);
-      if (Array.isArray(data.records)) return { method: "JSONv2", tickets: data.records.map((r) => fromRecord(table, r)) };
-    } catch { /* fall through */ }
-  }
-  // 2. The list's CSV export (display values)
-  const csv = await get(`${instance}/${table}_list.do?CSV&sysparm_default_export_fields=all&sysparm_fields=${FIELDS.join(",")}&sysparm_query=${q}`);
-  if (looksLikeSignIn(csv)) throw new SignInError("Sign in to ServiceNow in this browser.");
-  if (csv.status === 200 && !csv.text.trimStart().startsWith("<")) {
-    const rows = parseCsv(csv.text);
-    if (rows.length > 0) {
-      const head = rows[0].map((h) => h.trim().toLowerCase());
-      const col = (r, name) => r[head.indexOf(name)] ?? "";
-      if (head.includes("number")) {
-        return {
-          method: "CSV export",
-          tickets: rows.slice(1).filter((r) => r.length > 1).map((r) => fromRecord(table, Object.fromEntries(FIELDS.map((f) => [f, col(r, f)])))),
-        };
+  const statuses = {};
+  const tryJson = async () => {
+    const json = await get(`${instance}/${table}.do?JSONv2&sysparm_action=getRecords&sysparm_record_count=250&sysparm_query=${q}`);
+    statuses.json = json.status;
+    if (looksLikeSignIn(json)) throw new SignInError("Sign in to ServiceNow in this browser.");
+    if (json.status === 200 && json.text.trim().startsWith("{")) {
+      try {
+        const data = JSON.parse(json.text);
+        if (Array.isArray(data.records)) return { method: "JSONv2", tickets: data.records.map((r) => fromRecord(table, r)) };
+      } catch { /* not JSON */ }
+    }
+    return null;
+  };
+  const tryCsv = async () => {
+    const csv = await get(`${instance}/${table}_list.do?CSV&sysparm_default_export_fields=all&sysparm_fields=${FIELDS.join(",")}&sysparm_query=${q}`);
+    statuses.csv = csv.status;
+    if (looksLikeSignIn(csv)) throw new SignInError("Sign in to ServiceNow in this browser.");
+    if (csv.status === 200 && !csv.text.trimStart().startsWith("<")) {
+      const rows = parseCsv(csv.text);
+      if (rows.length > 0) {
+        const head = rows[0].map((h) => h.trim().toLowerCase());
+        const col = (r, name) => r[head.indexOf(name)] ?? "";
+        if (head.includes("number")) {
+          return {
+            method: "CSV export",
+            tickets: rows.slice(1).filter((r) => r.length > 1).map((r) => fromRecord(table, Object.fromEntries(FIELDS.map((f) => [f, col(r, f)])))),
+          };
+        }
       }
     }
+    return null;
+  };
+  // 1.6: start with the way that worked last time (saves a round trip when JSONv2 is off)
+  const order = prefer === "CSV export" ? [tryCsv, tryJson] : [tryJson, tryCsv];
+  for (const attempt of order) {
+    const r = await attempt();
+    if (r) return r;
   }
+  const json = { status: statuses.json }, csv = { status: statuses.csv };
   throw new Error(`ServiceNow didn't let this browser read ${TABLES[table]?.label ?? table} (JSONv2 answered ${json.status}, the CSV export ${csv.status}). Your ServiceNow may have both turned off.`);
 }
 

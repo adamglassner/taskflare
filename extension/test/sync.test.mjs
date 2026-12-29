@@ -175,3 +175,17 @@ test("SLA due dates: earliest per ticket, quiet when not allowed", async () => {
   assert.deepEqual(await readSlaDue(SN, get), { sys1: "2027-01-02" });
   assert.deepEqual(await readSlaDue(SN, async () => ({ status: 403, type: "text/html", text: "<html>" })), {});
 });
+
+test("Starts with the way that worked last time", async () => {
+  const seen = [];
+  const get = async (url) => {
+    seen.push(url);
+    return url.includes("JSONv2")
+      ? { status: 403, type: "text/html", text: "<html>no</html>" }
+      : { status: 200, type: "text/csv", text: '"sys_id","number","short_description","active"\n"z","INC9","x","true"\n' };
+  };
+  const r = await readTable(SN, "incident", get, "CSV export");
+  assert.equal(r.method, "CSV export");
+  assert.equal(seen.length, 1, "no JSONv2 round trip");
+  assert.match(seen[0], /incident_list\.do\?CSV/);
+});

@@ -19,21 +19,35 @@ const get = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get(null)
 const set = (o) => chrome.storage.local.set(o);
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create("sync", { periodInMinutes: 5, delayInMinutes: 1 });
+  chrome.alarms.create("sync", { periodInMinutes: 1, delayInMinutes: 0.5 });
 });
 chrome.runtime.onStartup.addListener(() => {
-  chrome.alarms.create("sync", { periodInMinutes: 5, delayInMinutes: 1 });
+  chrome.alarms.create("sync", { periodInMinutes: 1, delayInMinutes: 0.5 });
 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "sync") syncNow(); });
 
+// 1.6: every minute (was 5), right after you open or change a ticket, and a second look a bit later
+// (ServiceNow can take a few seconds to show a change in its exports).
 let lastSeenSync = 0;
+let soonTimer = null, laterTimer = null;
+function syncSoon() {
+  clearTimeout(soonTimer);
+  clearTimeout(laterTimer);
+  soonTimer = setTimeout(() => syncNow(), 3000);
+  laterTimer = setTimeout(() => syncNow(), 20000);
+}
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     if (msg.type === "seen-instance") {
       // A ServiceNow page was opened: remember the address the first time, and sync (at most once a minute).
       const s = await get();
       if (!s.instance) await set({ instance: msg.origin });
-      if (Date.now() - lastSeenSync > 60_000 && (s.instance || msg.origin) === msg.origin) { lastSeenSync = Date.now(); syncNow(); }
+      if (Date.now() - lastSeenSync > 15_000 && (s.instance || msg.origin) === msg.origin) { lastSeenSync = Date.now(); syncNow(); }
+      reply({ ok: true });
+    } else if (msg.type === "ticket-changed") {
+      // You saved, resolved or closed something in ServiceNow
+      const s = await get();
+      if (s.instance === msg.origin) syncSoon();
       reply({ ok: true });
     } else if (msg.type === "sync") {
       reply(await syncNow());
@@ -138,11 +152,16 @@ async function syncNow() {
       const get_ = await snGetter(s.instance);
       const tickets = [];
       const methods = new Set();
-      for (const table of s.tables.filter((t) => TABLES[t])) {
-        const { method, tickets: list } = await readTable(s.instance, table, get_);
+      // All the tables at once, each starting with the way that worked last time
+      const tables = s.tables.filter((t) => TABLES[t]);
+      const ways = { ...(s.ways ?? {}) };
+      const results = await Promise.all(tables.map((table) => readTable(s.instance, table, get_, ways[table])));
+      results.forEach(({ method, tickets: list }, i) => {
         methods.add(method);
+        ways[tables[i]] = method;
         tickets.push(...list);
-      }
+      });
+      await set({ ways });
       // A due date from the SLA when the ticket has none
       if (s.slaDue !== false && tickets.some((t) => t.active && !t.due)) {
         const sla = await readSlaDue(s.instance, get_);

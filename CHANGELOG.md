@@ -3,6 +3,7 @@
 ## 1.6.0
 
 - **Completed**, a new section in the sidebar under Tasks. Everything you check off moves there (ServiceNow tickets too, when they're closed or you tick them off), grouped into Today, Yesterday, Earlier this week, Earlier this month and Older, newest first, with the list each task came from. Uncheck one to put it back in its list. The sidebar shows how many you finished today, and the ⋯ menu has **Delete all completed tasks**.
+- **TaskHawk for ServiceNow syncs faster:** it checks every minute (it was every 5), right after you click Save, Update, Resolve or Close on a ticket (in the classic forms and in Workspace), with a second look 20 seconds later, and whenever you open ServiceNow (at most every 15 seconds). It reads all three kinds of tickets at once, and starts with the export that worked last time. After updating, reload the extension in chrome://extensions.
 - Lists no longer show their completed tasks underneath; a "3 completed · see them in Completed" row takes you there instead (you can hide it from the ⋯ menu). Search still shows completed matches.
 
 ## 1.5.0
