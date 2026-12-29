@@ -100,6 +100,36 @@ jobs:
           if (Test-Path $err) { Get-Content $err | Write-Host; Write-Host '::error::error.log was written' ; exit 1 }
           if ($p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))" }
 
+      - name: ServiceNow extension (tests, with a real TaskHawk, and package)
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $log = Join-Path $env:RUNNER_TEMP 'extension-test.txt'
+          # TaskHawk as you'd run it, allowing link requests by itself (CI only)
+          $env:TASKHAWK_AUTO_ALLOW_LINKS = '1'
+          $app = Start-Process dist/TaskHawk.exe -ArgumentList '--background' -PassThru
+          Remove-Item Env:TASKHAWK_AUTO_ALLOW_LINKS
+          $info = Join-Path $env:APPDATA 'TaskHawk\linking.json'
+          $up = $false
+          for ($i = 0; $i -lt 60 -and -not $up; $i++) { if ((Test-Path $info) -and ((Get-Content $info -Raw | ConvertFrom-Json).port -gt 0)) { $up = $true } else { Start-Sleep 1 } }
+          if ($up) { $env:TASKHAWK_TEST = '1'; Write-Host "TaskHawk running: $(Get-Content $info -Raw)" } else { Write-Host '::warning::TaskHawk did not start; only the offline extension tests run' }
+          node --test extension/test/sync.test.mjs *>&1 | Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          Start-Sleep 2
+          if ($code -ne 0) { throw 'Extension tests failed' }
+          if (-not $up) { throw 'TaskHawk did not start for the extension test' }
+          # Package: manifest version = app version
+          $stage = Join-Path $env:RUNNER_TEMP 'th-sn'
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item extension/*.js, extension/*.html, extension/*.css, extension/manifest.json $stage
+          Copy-Item extension/icons $stage -Recurse
+          $mf = Join-Path $stage 'manifest.json'
+          (Get-Content $mf -Raw) -replace '"version": "[^"]+"', "`"version`": `"$v`"" | Set-Content $mf -NoNewline
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "dist/TaskHawk-ServiceNow-$v.zip" -Force
+          "## ServiceNow extension`n- Tests (including a real TaskHawk): OK`n- dist/TaskHawk-ServiceNow-$v.zip" >> $env:GITHUB_STEP_SUMMARY
+
       - name: Installer test (silent install, run, uninstall)
         shell: pwsh
         run: |
@@ -150,6 +180,7 @@ jobs:
           path: |
             dist/TaskHawk-*-Setup.exe
             dist/TaskHawk-*-win-x64.zip
+            dist/TaskHawk-ServiceNow-*.zip
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -190,6 +221,7 @@ jobs:
           files: |
             dist/TaskHawk-*-Setup.exe
             dist/TaskHawk-*-win-x64.zip
+            dist/TaskHawk-ServiceNow-*.zip
 
       - name: Share logs, self-test and screenshots on the ci-shots branch
         if: always() && github.event_name == 'push'
@@ -198,7 +230,7 @@ jobs:
           $d = Join-Path $env:RUNNER_TEMP 'shots'
           New-Item -ItemType Directory -Force $d | Out-Null
           if (Test-Path screenshots) { Copy-Item screenshots/* $d -ErrorAction SilentlyContinue }
-          foreach ($f in 'selftest.txt', 'build.log', 'th-server.log', 'th-server.err') {
+          foreach ($f in 'selftest.txt', 'build.log', 'th-server.log', 'th-server.err', 'extension-test.txt') {
             $p = Join-Path $env:RUNNER_TEMP $f
             if (Test-Path $p) { Copy-Item $p $d }
           }

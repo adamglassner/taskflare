@@ -9,6 +9,8 @@ no subscription, nothing locked behind a paywall.
 
 It also works with **AI assistants**: Claude, ChatGPT, Gemini, Grok and Meta's Muse can add and read your tasks, and Siri can add them through an Apple Shortcut ("add eggs and milk to my Shopping list in TaskHawk").
 
+**ServiceNow tickets** assigned to you can show up as tasks with the [TaskHawk for ServiceNow](extension/README.md) browser extension (Chrome and Edge, no ServiceNow API needed).
+
 **Sync** your tasks across PCs with **TaskHawk Server**, a free server you run yourself (on a PC, a NAS, a Raspberry Pi or with Docker). Tasks are end-to-end encrypted, so the server can't read them. See [server/README.md](server/README.md). A mobile version that syncs too is planned.
 
 ## Download

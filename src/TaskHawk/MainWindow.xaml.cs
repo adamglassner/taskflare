@@ -1140,9 +1140,13 @@ public partial class MainWindow : Window
         {
             DetailLinkApp.Text = "LINKED TO " + t.LinkApp.ToUpperInvariant();
             DetailLinkLabel.Text = string.IsNullOrWhiteSpace(t.LinkLabel) ? "A checklist item" : t.LinkLabel;
-            DetailLinkOpen.Content = t.LinkApp.Equals("NoteHawk", StringComparison.OrdinalIgnoreCase) ? "Open note" : "Open in " + t.LinkApp;
+            bool sn = t.LinkApp.Equals("ServiceNow", StringComparison.OrdinalIgnoreCase);
+            DetailLinkOpen.Content = t.LinkApp.Equals("NoteHawk", StringComparison.OrdinalIgnoreCase) ? "Open note" : sn ? "Open ticket" : "Open in " + t.LinkApp;
             DetailLinkOpen.Visibility = string.IsNullOrEmpty(t.LinkUrl) ? Visibility.Collapsed : Visibility.Visible;
-            DetailLinkHint.Text = $"Ticking it off here ticks it off in {t.LinkApp} too, and the other way round. Changing its name changes it in both.";
+            DetailLinkHint.Text = sn
+                ? "A ServiceNow ticket assigned to you. It's ticked off here when the ticket is closed. Ticking it off or changing it here doesn't change the ticket."
+                : $"Ticking it off here ticks it off in {t.LinkApp} too, and the other way round. Changing its name changes it in both.";
+            if (sn && string.IsNullOrWhiteSpace(t.LinkLabel)) DetailLinkLabel.Text = "A ServiceNow ticket";
         }
         DetailCreated.Text = t.Completed && t.CompletedAt.HasValue ? "Completed " + Dates.Friendly(t.CompletedAt.Value).ToLowerInvariantFirst() : t.CreatedText;
     }
@@ -1171,9 +1175,13 @@ public partial class MainWindow : Window
     private Task<bool> AskToLink(string app)
     {
         BringToFront();
-        var w = Ui.MakeDialog(this, $"Allow {app} to link tasks?", "\uE71B", $"{app} on this PC is asking to link with TaskHawk.", 460);
-        w.Body.Children.Add(Ui.Text($"{app} will be able to add tasks for the items you link, keep their names and checkmarks matched both ways, " +
-                                    "show their due dates, and see the names of your lists. It can't see or change any of your other tasks.", "TextSecondary", 13.5));
+        bool sn = app.Equals("ServiceNow", StringComparison.OrdinalIgnoreCase);
+        var w = Ui.MakeDialog(this, sn ? "Allow the ServiceNow extension?" : $"Allow {app} to link tasks?", "\uE71B",
+            sn ? "The TaskHawk for ServiceNow extension in your browser is asking to link with TaskHawk." : $"{app} on this PC is asking to link with TaskHawk.", 460);
+        w.Body.Children.Add(Ui.Text(sn
+            ? "It will add a task for each ServiceNow ticket assigned to you, tick it off when the ticket is closed, and see the names of your lists. It can't see or change any of your other tasks, and nothing goes back to ServiceNow."
+            : $"{app} will be able to add tasks for the items you link, keep their names and checkmarks matched both ways, " +
+              "show their due dates, and see the names of your lists. It can't see or change any of your other tasks.", "TextSecondary", 13.5));
         var tip = Ui.Text("You can stop it any time in Settings › Linked apps.", "TextSecondary", 12.5);
         tip.Margin = new Thickness(0, 10, 0, 0);
         w.Body.Children.Add(tip);

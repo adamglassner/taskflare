@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- **TaskHawk for ServiceNow**, a new Chrome and Edge extension (in the release as `TaskHawk-ServiceNow-1.4.0.zip`, and on the launcher's Browser Extensions page). Incidents, requested items and catalog tasks assigned to you in ServiceNow become tasks in a **ServiceNow** list, ticked off when the ticket is closed, with **Open ticket** to jump to it. It reads your tickets through your signed-in browser, so no ServiceNow API account is needed, and it never changes anything in ServiceNow. See [extension/README.md](extension/README.md).
+- Linked apps can now set a task's due date, importance and notes, and link to a web page (https).
+- Browser extensions can link with TaskHawk (after you allow them, like any app). Web pages still can't.
+
 ## 1.3.0
 
 - **Linked apps.** Other Bytehawk apps on your PC can link their items to TaskHawk tasks. First up is **NoteHawk** 0.4: link a checklist item in a note and it becomes a task here. Ticking it off in either app ticks it off in the other, renaming it renames both, and NoteHawk shows the task's due date next to the line. Each app asks first ("Allow NoteHawk to link tasks?") and only ever sees the tasks it linked. Manage them in Settings › Linked apps.

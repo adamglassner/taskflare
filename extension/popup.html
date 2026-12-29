@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TaskHawk for ServiceNow</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="" width="32" height="32">
+    <div>
+      <h1>TaskHawk for ServiceNow</h1>
+      <p class="sub">Your tickets, as TaskHawk tasks</p>
+    </div>
+  </header>
+
+  <section class="card status" id="statusCard">
+    <div class="row">
+      <span class="dot" id="dot"></span>
+      <div class="grow">
+        <div class="title" id="statusTitle">…</div>
+        <div class="muted" id="statusText"></div>
+      </div>
+    </div>
+    <div class="stats" id="stats" hidden></div>
+    <div class="actions">
+      <button class="primary" id="mainBtn">Sync now</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <label class="label" for="instance">Your ServiceNow</label>
+    <input id="instance" type="url" placeholder="https://yourcompany.service-now.com" spellcheck="false">
+    <div class="label">Tickets assigned to you</div>
+    <label class="check"><input type="checkbox" value="incident"> Incidents</label>
+    <label class="check"><input type="checkbox" value="sc_req_item"> Requested items (RITM)</label>
+    <label class="check"><input type="checkbox" value="sc_task"> Catalog tasks (SCTASK)</label>
+    <label class="label" for="listName">TaskHawk list</label>
+    <input id="listName" type="text" placeholder="ServiceNow" maxlength="60">
+    <div class="actions"><button id="saveBtn">Save</button><span class="muted" id="saved"></span></div>
+  </section>
+
+  <footer>
+    <p class="muted">Reads tickets through this browser while you're signed in to ServiceNow. Nothing is sent to ServiceNow, and closing a task in TaskHawk doesn't change the ticket.</p>
+    <button class="link" id="forgetBtn">Unlink and forget everything</button>
+  </footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -27,7 +27,7 @@ namespace TaskHawk.Services;
 ///   GET    /link/lists                     → [ { id, name, color } ]
 ///   POST   /link/lists    { name }         → the list with that name (made if it doesn't exist)
 ///   GET    /link/tasks                     → every task linked to this app, including deleted ones
-///   PUT    /link/tasks/{linkId} { title, completed, list_id?, label?, url?, create? }  → the task (410 if it was deleted)
+///   PUT    /link/tasks/{linkId} { title, completed, list_id?, label?, url?, due_date?, important?, notes?, create? }  → the task (410 if it was deleted)
 ///   DELETE /link/tasks/{linkId}[?keep=true] → deletes the task (or with keep=true just unlinks it)
 ///   POST   /link/show/{linkId}             → shows the task in TaskHawk
 /// </summary>
@@ -137,8 +137,12 @@ public static class LinkServer
             await Json(ctx, 404, new JsonObject { ["error"] = "Not found." });
             return;
         }
-        // Browsers can't reach this: no CORS, and pages can't send the Authorization header cross-site without it.
-        if (ctx.Request.Headers.ContainsKey("Origin"))
+        // Web pages can't use this (no CORS). Browser extensions can (their origin is chrome-extension:// or
+        // moz-extension://, which no web page can claim); they still need the person to allow them, like any app.
+        var origin = ctx.Request.Headers.Origin.ToString();
+        if (origin.Length > 0 && !origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase)
+                              && !origin.StartsWith("moz-extension://", StringComparison.OrdinalIgnoreCase)
+                              && !origin.StartsWith("extension://", StringComparison.OrdinalIgnoreCase))
         {
             await Json(ctx, 403, new JsonObject { ["error"] = "Not for web pages." });
             return;
@@ -351,8 +355,14 @@ public static class LinkServer
             t.ListId = string.IsNullOrEmpty(lid) || TaskStore.FindList(lid) == null ? null : lid;
         }
         if (Str(body, "label") is { } label) t.LinkLabel = label.Length > 200 ? label[..200] : label;
-        if (Str(body, "url") is { } url && (url.Length == 0 || Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is not ("http" or "https" or "file")))
+        // An app's own link (notehawk://…) or a web page (https:// only: a ServiceNow ticket, say)
+        if (Str(body, "url") is { } url && (url.Length == 0 || Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is not ("http" or "file" or "javascript" or "data")))
             t.LinkUrl = url.Length == 0 ? null : url;
+        // 1.4: optional extras, set only when sent
+        if (body.ContainsKey("due_date"))
+            t.Due = DateTime.TryParseExact(Str(body, "due_date"), "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var due) ? due.Date : null;
+        if (body["important"] is JsonValue imp && imp.TryGetValue(out bool important)) t.Important = important;
+        if (Str(body, "notes") is { } notes) t.Notes = notes.Length > 4000 ? notes[..4000] : notes;
     }
 
     private static (int, JsonNode) Remove(string app, string linkId, bool keep)

@@ -115,7 +115,7 @@ public partial class MainWindow
         host.Children.Add(Section("Linked apps"));
         var linkCard = Card();
         linkCard.Children.Add(Switch("Let other Bytehawk apps link tasks",
-            "Apps like NoteHawk can link their checklist items to TaskHawk tasks, so ticking one off ticks off the other. Each app asks you first, and only ever sees the tasks it linked.",
+            "Apps like NoteHawk, and the TaskHawk for ServiceNow browser extension, can link their items to TaskHawk tasks. Each one asks you first, and only ever sees the tasks it linked.",
             s.AppLinking, async v =>
             {
                 s.AppLinking = v;
@@ -133,7 +133,7 @@ public partial class MainWindow
                 linkCard.Children.Add(err);
             }
             if (s.LinkedApps.Count == 0)
-                linkCard.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk to link it."));
+                linkCard.Children.Add(Hint("No apps linked yet. In NoteHawk, open Settings › TaskHawk. For ServiceNow tickets, add the TaskHawk for ServiceNow extension from the Bytehawk Studio Launcher's Browser Extensions page."));
             foreach (var a in s.LinkedApps.ToList())
             {
                 var row = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
