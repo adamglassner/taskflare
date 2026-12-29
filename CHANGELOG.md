@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- **TaskHawk for ServiceNow:** fixed "TaskHawk doesn't know this extension any more" right after choosing Allow. The extension checked whether it was linked without showing TaskHawk its token, so TaskHawk always said no.
+
 ## 1.4.0
 
 - **TaskHawk for ServiceNow**, a new Chrome and Edge extension (in the release as `TaskHawk-ServiceNow-1.4.0.zip`, and on the launcher's Browser Extensions page). Incidents, requested items and catalog tasks assigned to you in ServiceNow become tasks in a **ServiceNow** list, ticked off when the ticket is closed, with **Open ticket** to jump to it. It reads your tickets through your signed-in browser, so no ServiceNow API account is needed, and it never changes anything in ServiceNow. See [extension/README.md](extension/README.md).

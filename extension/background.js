@@ -55,7 +55,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // ---------- TaskHawk ----------
 
 async function taskHawk(s) {
-  const found = await findTaskHawk(fetch, s.port ? [s.port, 47812, 47813, 47814, 47815, 47816, 47817, 47818, 47819] : undefined);
+  // 1.4.1: send the token, or TaskHawk can't say it knows this extension ("doesn't know this extension any more")
+  const ports = [...new Set([s.port, 47812, 47813, 47814, 47815, 47816, 47817, 47818, 47819].filter(Boolean))];
+  const found = await findTaskHawk(fetch, ports, s.token);
   if (found && found.port !== s.port) await set({ port: found.port });
   return found;
 }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TaskHawk for ServiceNow",
   "short_name": "TaskHawk SN",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Turns the ServiceNow tickets assigned to you into TaskHawk tasks, and ticks them off when they're closed. Uses your signed-in browser, no ServiceNow API needed.",
   "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "action": { "default_popup": "popup.html", "default_title": "TaskHawk for ServiceNow", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } },

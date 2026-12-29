@@ -149,11 +149,17 @@ export async function pushToTaskHawk(instance, tickets, th, memory, listName = "
   return result;
 }
 
-/** Finds TaskHawk on this PC (its linked-apps server listens on localhost, port 47812 or one of the next few). */
-export async function findTaskHawk(fetchFn, ports = [47812, 47813, 47814, 47815, 47816, 47817, 47818, 47819]) {
+/**
+ * Finds TaskHawk on this PC (its linked-apps server listens on localhost, port 47812 or one of the next few).
+ * With the token, hello.paired says whether TaskHawk still knows this extension.
+ */
+export async function findTaskHawk(fetchFn, ports = [47812, 47813, 47814, 47815, 47816, 47817, 47818, 47819], token = "") {
   for (const port of ports) {
     try {
-      const res = await fetchFn(`http://127.0.0.1:${port}/link/hello`, { signal: AbortSignal.timeout(1500) });
+      const res = await fetchFn(`http://127.0.0.1:${port}/link/hello`, {
+        signal: AbortSignal.timeout(1500),
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (res.ok) {
         const hello = await res.json();
         if (hello.app === "TaskHawk") return { port, hello };

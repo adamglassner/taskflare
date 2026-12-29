@@ -131,6 +131,9 @@ test("Real TaskHawk: link, add, tick off, deleted", { skip: process.env.TASKHAWK
   const pair = await call("")("POST", "pair", { app: "ServiceNow" });
   assert.equal(pair.status, 200, JSON.stringify(pair.body));
   const th = call(pair.body.token);
+  // The extension checks it's still linked with its token (1.4.1: it used to ask without one)
+  assert.equal((await findTaskHawk(fetch, undefined, pair.body.token)).hello.paired, true, "paired with the token");
+  assert.equal((await findTaskHawk(fetch)).hello.paired, false, "not paired without it");
   const memory = {};
   const t1 = { table: "incident", sysId: "e2e1", number: "INC0099001", title: "Wi-Fi drops in Grand Rapids office", active: true, priority: 2, due: "2027-01-08" };
   const t2 = { table: "sc_req_item", sysId: "e2e2", number: "RITM0099002", title: "New hire laptop", active: true, priority: 4, due: null };
