@@ -630,14 +630,14 @@ public partial class MainWindow
             TaskStore.SetCompleted(t, true);
             await Settle(300);
             Assert(!_rows.Contains(t), "checked-off task left its list");
-            var link = _rows.OfType<RowHeader>().FirstOrDefault(h => h.Key.EndsWith("|completed-link"));
+            var link = _rows.OfType<TaskHawk.Views.RowHeader>().FirstOrDefault(h => h.Key.EndsWith("|completed-link"));
             Assert(link != null && link.Text.Contains("see them in Completed"), "link to Completed in the list");
             await Shot("50-list-with-completed-link-light");
             ShowView("completed");
             await Settle(300);
             Assert(NavCompleted.IsChecked == true, "Completed selected in the sidebar");
             Assert(_rows.Contains(t), "task in Completed");
-            var today = _rows.OfType<RowHeader>().FirstOrDefault();
+            var today = _rows.OfType<TaskHawk.Views.RowHeader>().FirstOrDefault();
             Assert(today != null && today.Text == "Today", "grouped under Today: " + today?.Text);
             Assert(!_rows.OfType<TaskItem>().Any(x => !x.Completed), "only completed tasks");
             Assert(CountCompleted.Text.Length > 0, "today's count in the sidebar");
