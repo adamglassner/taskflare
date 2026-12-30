@@ -162,6 +162,54 @@ public partial class MainWindow
         }
         host.Children.Add(Wrap(linkCard));
 
+        // ---------- Work tools ----------
+        host.Children.Add(Section("Tickets and templates"));
+        var work = Card();
+        var staleRow = new WrapPanel();
+        var staleLbl = Ui.Text("Show a ServiceNow ticket in Follow up when it hasn't changed in", "Text", 14);
+        staleLbl.Margin = new Thickness(0, 6, 10, 0);
+        staleRow.Children.Add(staleLbl);
+        var staleBox = new ComboBox { Width = 160, Margin = new Thickness(0, 0, 0, 0) };
+        foreach (var d in new[] { 1, 2, 3, 5, 7, 10 }) staleBox.Items.Add(new ComboBoxItem { Content = $"{d} business day{(d == 1 ? "" : "s")}", Tag = d });
+        staleBox.SelectedItem = staleBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == s.StaleDays) ?? staleBox.Items[2];
+        staleBox.SelectionChanged += (_, _) =>
+        {
+            if (staleBox.SelectedItem is ComboBoxItem i) { s.StaleDays = (int)i.Tag; SettingsService.Commit(); TaskStore.Tasks.ToList().ForEach(t => t.RaiseStale()); UpdateCounts(); }
+        };
+        staleRow.Children.Add(staleBox);
+        work.Children.Add(staleRow);
+        work.Children.Add(Hint("Follow up only appears when you have ServiceNow tickets, sent by the TaskHawk for ServiceNow extension. Time you track with the timer on a task goes into ⋯ › Copy this week's report and Export this week's timesheet."));
+        var tplHead = Ui.Text("Checklist templates", "Text", 14, FontWeights.SemiBold);
+        tplHead.Margin = new Thickness(0, 18, 0, 0);
+        work.Children.Add(tplHead);
+        var templates = Templates.All;
+        if (templates.Count == 0)
+            work.Children.Add(Hint("No templates yet. Open a list, then ⋯ › Save as a template. Good for new-hire setups, laptop swaps or anything you do the same way every time."));
+        foreach (var tp in templates.ToList())
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(Btn("Use", "\uE710", () => NewFromTemplate(tp)));
+            buttons.Children.Add(Btn("Export", "\uE72D", () => ExportTemplate(tp)));
+            buttons.Children.Add(Btn("Delete", "\uE74D", () =>
+            {
+                if (!Confirm.Ask(this, $"Delete the template “{tp.Name}”?", "Lists you already made from it stay.")) return;
+                Templates.Remove(tp);
+                BuildSettings();
+            }));
+            DockPanel.SetDock(buttons, Dock.Right);
+            row.Children.Add(buttons);
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(Ui.Text(tp.Name, "Text", 14, FontWeights.SemiBold));
+            info.Children.Add(Ui.Text($"{tp.Tasks.Count} task{(tp.Tasks.Count == 1 ? "" : "s")} · saved {tp.Saved:MMM d}", "TextSecondary", 12.5));
+            row.Children.Add(info);
+            work.Children.Add(row);
+        }
+        var tplButtons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+        tplButtons.Children.Add(Btn("Import a template file…", "\uE8B5", ImportTemplate));
+        work.Children.Add(tplButtons);
+        host.Children.Add(Wrap(work));
+
         // ---------- Data ----------
         host.Children.Add(Section("Your data"));
         var data = Card();
@@ -456,6 +504,28 @@ public partial class MainWindow
         Grid.SetColumn(sp, 1);
         g.Children.Add(sp);
         return g;
+    }
+
+    private void ExportTemplate(Templates.Template tp)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "TaskHawk template|*.taskhawk-template.json", FileName = tp.Name + ".taskhawk-template.json" };
+        if (dlg.ShowDialog(this) != true) return;
+        try { System.IO.File.WriteAllText(dlg.FileName, Templates.Export(tp)); ShowInToast("Saved the template file. Send it to anyone with TaskHawk."); }
+        catch (Exception ex) { Confirm.Info(this, "Couldn't save the file", ex.Message); }
+    }
+
+    private void ImportTemplate()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "TaskHawk template|*.json" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var tp = Templates.Import(System.IO.File.ReadAllText(dlg.FileName));
+            Templates.Put(tp);
+            BuildSettings();
+            ShowInToast($"Added the template “{tp.Name}”");
+        }
+        catch (Exception ex) { Confirm.Info(this, "That isn't a TaskHawk template", ex.Message); }
     }
 
     private static TextBlock Section(string text)

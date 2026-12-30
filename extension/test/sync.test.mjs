@@ -2,7 +2,7 @@
 // With TASKHAWK_TEST=1 (and TaskHawk running with TASKHAWK_AUTO_ALLOW_LINKS=1) it also syncs into a real TaskHawk.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readTable, readSlaDue, pushToTaskHawk, parseCsv, findTaskHawk, linkId, stateName, ticketLabel, SignInError, QUERY } from "../sync.js";
+import { readTable, readSlaDue, pushToTaskHawk, parseCsv, findTaskHawk, linkId, stateName, ticketLabel, SignInError, QUERY, strikeId, addBusinessDays, toUtcIso, localToUtcIso, isAwaiting } from "../sync.js";
 
 const SN = "https://example.service-now.com";
 
@@ -15,7 +15,7 @@ test("JSONv2: reads raw records", async () => {
   const { method, tickets } = await readTable(SN, "incident", get);
   assert.equal(method, "JSONv2");
   assert.equal(tickets.length, 2);
-  assert.deepEqual(tickets[0], { table: "incident", sysId: "sys1", number: "INC001", title: "Printer 1 jammed", active: true, priority: 3, due: null, state: "In Progress" });
+  assert.deepEqual(tickets[0], { table: "incident", sysId: "sys1", number: "INC001", title: "Printer 1 jammed", active: true, priority: 3, due: null, state: "In Progress", updated: null });
   assert.equal(tickets[1].active, false);
   assert.equal(tickets[1].priority, 1);
   assert.equal(tickets[1].due, "2026-12-30");
@@ -29,7 +29,7 @@ test("CSV export when JSONv2 is turned off", async () => {
     : { status: 200, type: "text/csv", text: '"sys_id","number","short_description","active","state","priority","due_date","sys_updated_on"\r\n"a1","RITM0010","New laptop, ""14 inch""","true","Work in Progress","2 - High","2027-01-04 08:00:00","x"\r\n' };
   const { method, tickets } = await readTable(SN, "sc_req_item", get);
   assert.equal(method, "CSV export");
-  assert.deepEqual(tickets[0], { table: "sc_req_item", sysId: "a1", number: "RITM0010", title: 'New laptop, "14 inch"', active: true, priority: 2, due: "2027-01-04", state: "Work in Progress" });
+  assert.deepEqual(tickets[0], { table: "sc_req_item", sysId: "a1", number: "RITM0010", title: 'New laptop, "14 inch"', active: true, priority: 2, due: "2027-01-04", state: "Work in Progress", updated: null });
 });
 
 test("Signed out: says so", async () => {
@@ -53,6 +53,8 @@ function fakeTaskHawk() {
   const th = async (method, path, body) => {
     calls.push({ method, path, body });
     if (method === "POST" && path === "lists") return { status: 200, body: { id: "list1", name: body.name } };
+    if (method === "GET" && path === "tasks") return { status: 200, body: [...tasks].map(([k, v]) => ({ link_id: k, ...v })) };
+    if (method === "DELETE") { const d = tasks.get(decodeURIComponent(path.replace(/^tasks\//, ""))); if (d) d.deleted = true; return { status: 200, body: {} }; }
     const id = decodeURIComponent(path.replace(/^tasks\//, ""));
     const t = tasks.get(id);
     if (method === "PUT") {
@@ -77,7 +79,7 @@ test("Only ServiceNow's changes are sent", async () => {
   const old = { table: "incident", sysId: "s3", number: "INC3", title: "Already closed", active: false, priority: 3, due: null };
 
   let r = await pushToTaskHawk(SN, [t1, t2, old], th, memory);
-  assert.deepEqual(r, { added: 2, closed: 0, updated: 0, reopened: 0 });
+  assert.deepEqual(r, { added: 2, closed: 0, updated: 0, reopened: 0, strikes: 0 });
   assert.equal(tasks.size, 2, "closed tickets aren't brought in");
   const a = tasks.get(linkId(t1));
   assert.equal(a.title, "INC1: VPN down");
@@ -155,6 +157,20 @@ test("Real TaskHawk: link, add, tick off, deleted", { skip: process.env.TASKHAWK
   assert.equal((await th("DELETE", `tasks/${encodeURIComponent(linkId(t2))}`)).status, 200);
   await pushToTaskHawk(SN, [{ ...t2, title: "New hire laptop (Dell)" }], th, memory);
   assert.equal(memory[linkId(t2)].gone, true);
+
+  // 1.7: a quiet ticket is stale (Follow up), and a held ticket gets a strike task
+  const t3 = { table: "incident", sysId: "e2e3", number: "INC0099003", title: "Monitor flickers", active: true, priority: 3, due: null, state: "In Progress", updated: "2026-11-02T15:00:00Z" };
+  await pushToTaskHawk(SN, [t3], th, memory);
+  all = (await th("GET", "tasks")).body;
+  const c = all.find((x) => x.link_id === linkId(t3));
+  assert.equal(c.stale, true, "quiet for weeks: stale");
+  assert.ok(c.quiet_days >= 10, "quiet days " + c.quiet_days);
+  r = await pushToTaskHawk(SN, [{ ...t3, state: "On Hold" }], th, memory);
+  assert.equal(r.strikes, 1);
+  all = (await th("GET", "tasks")).body;
+  const strike = all.find((x) => x.link_id.startsWith("sn-strike:incident:e2e3:1"));
+  assert.ok(strike && strike.title.startsWith("Strike 1 of 3") && strike.list === "ServiceNow", JSON.stringify(strike));
+  assert.equal(strike.stale, false, "strike tasks aren't follow-ups themselves");
 });
 
 test("States: names from numbers, labels with the state", () => {
@@ -172,7 +188,10 @@ test("SLA due dates: earliest per ticket, quiet when not allowed", async () => {
     { task: { value: "sys1" }, planned_end_time: "2027-01-02 09:00:00" },
     { task: "sys2", planned_end_time: "" },
   ]);
-  assert.deepEqual(await readSlaDue(SN, get), { sys1: "2027-01-02" });
+  const sla = await readSlaDue(SN, get);
+  assert.deepEqual(Object.keys(sla), ["sys1"]);
+  assert.equal(sla.sys1.at, "2027-01-02T09:00:00Z");
+  assert.equal(sla.sys1.due, new Date("2027-01-02T09:00:00Z").toLocaleDateString("en-CA"));
   assert.deepEqual(await readSlaDue(SN, async () => ({ status: 403, type: "text/html", text: "<html>" })), {});
 });
 
@@ -188,4 +207,82 @@ test("Starts with the way that worked last time", async () => {
   assert.equal(r.method, "CSV export");
   assert.equal(seen.length, 1, "no JSONv2 round trip");
   assert.match(seen[0], /incident_list\.do\?CSV/);
+});
+
+test("Times: raw UTC, CSV local time, business days", () => {
+  assert.equal(toUtcIso("2026-12-30 17:05:00"), "2026-12-30T17:05:00Z");
+  assert.equal(toUtcIso("12/30/2026 5:05 PM"), null);
+  assert.equal(localToUtcIso("2026-12-30 12:05:00"), new Date(2026, 11, 30, 12, 5, 0).toISOString().replace(/\.\d{3}Z$/, "Z"));
+  assert.equal(addBusinessDays(new Date(2026, 11, 31), 2), "2027-01-04", "Thursday + 2 business days skips the weekend");
+  assert.equal(addBusinessDays(new Date(2026, 11, 30), 0), "2026-12-30");
+  assert.ok(isAwaiting({ active: true, state: "On Hold" }) && isAwaiting({ active: true, state: "Awaiting User Info" }) && isAwaiting({ active: true, state: "Pending" }));
+  assert.ok(!isAwaiting({ active: true, state: "In Progress" }) && !isAwaiting({ active: false, state: "On Hold" }));
+});
+
+test("Ticket update time and SLA warning go to TaskHawk, only when they change", async () => {
+  const { th, tasks, calls } = fakeTaskHawk();
+  const memory = {};
+  const now = new Date("2026-12-30T14:00:00Z");
+  const t = { table: "incident", sysId: "u1", number: "INC5", title: "Teams keeps crashing", active: true, priority: 3, due: null, state: "In Progress", updated: "2026-12-22T15:00:00Z", slaAt: "2026-12-30T20:00:00Z" };
+  await pushToTaskHawk(SN, [t], th, memory, "ServiceNow", { now, slaWarnHours: 2 });
+  const a = tasks.get(linkId(t));
+  assert.equal(a.source_updated, "2026-12-22T15:00:00Z");
+  const want = new Date("2026-12-30T18:00:00Z");
+  const p = (n) => String(n).padStart(2, "0");
+  assert.equal(a.reminder, `${want.getFullYear()}-${p(want.getMonth() + 1)}-${p(want.getDate())}T${p(want.getHours())}:${p(want.getMinutes())}`, "2 hours before the SLA");
+  calls.length = 0;
+  await pushToTaskHawk(SN, [t], th, memory, "ServiceNow", { now, slaWarnHours: 2 });
+  assert.equal(calls.length, 0, "nothing new: nothing sent");
+  await pushToTaskHawk(SN, [{ ...t, updated: "2026-12-30T13:00:00Z" }], th, memory, "ServiceNow", { now, slaWarnHours: 2 });
+  assert.equal(a.source_updated, "2026-12-30T13:00:00Z", "update time follows the ticket");
+  // An SLA already past (or warnings off): no reminder
+  const { th: th2, tasks: tasks2 } = fakeTaskHawk();
+  await pushToTaskHawk(SN, [{ ...t, slaAt: "2026-12-30T15:00:00Z" }], th2, {}, "ServiceNow", { now, slaWarnHours: 2 });
+  assert.equal(tasks2.get(linkId(t)).reminder, undefined);
+  const { th: th3, tasks: tasks3 } = fakeTaskHawk();
+  await pushToTaskHawk(SN, [t], th3, {}, "ServiceNow", { now, slaWarnHours: 0 });
+  assert.equal(tasks3.get(linkId(t)).reminder, undefined);
+});
+
+test("Three strikes: one at a time while the ticket waits, gone when it stops", async () => {
+  const { th, tasks } = fakeTaskHawk();
+  const memory = {};
+  const now = new Date(2026, 11, 31, 10, 0); // a Thursday
+  const t = { table: "incident", sysId: "k1", number: "INC7", title: "Need the asset tag", active: true, priority: 3, due: null, state: "In Progress" };
+  await pushToTaskHawk(SN, [t], th, memory, "ServiceNow", { now });
+  assert.ok(!tasks.has(strikeId(t, 1)), "no strike while In Progress");
+  const held = { ...t, state: "On Hold" };
+  let r = await pushToTaskHawk(SN, [held], th, memory, "ServiceNow", { now });
+  assert.equal(r.strikes, 1);
+  const s1 = tasks.get(strikeId(t, 1));
+  assert.match(s1.title, /^Strike 1 of 3: INC7/);
+  assert.equal(s1.due_date, "2026-12-31");
+  assert.equal(s1.label, "INC7");
+  assert.equal(s1.list_id, "list1");
+  r = await pushToTaskHawk(SN, [held], th, memory, "ServiceNow", { now });
+  assert.equal(r.strikes, 0, "strike 2 waits for strike 1 to be ticked off");
+  s1.completed = true;
+  r = await pushToTaskHawk(SN, [held], th, memory, "ServiceNow", { now });
+  assert.equal(r.strikes, 1);
+  assert.equal(tasks.get(strikeId(t, 2)).due_date, "2027-01-04", "2 business days later");
+  tasks.get(strikeId(t, 2)).completed = true;
+  await pushToTaskHawk(SN, [held], th, memory, "ServiceNow", { now });
+  assert.match(tasks.get(strikeId(t, 3)).title, /^Strike 3 of 3: .*resolve/);
+  tasks.get(strikeId(t, 3)).completed = true;
+  r = await pushToTaskHawk(SN, [held], th, memory, "ServiceNow", { now });
+  assert.equal(r.strikes, 0, "no strike 4");
+  // A new hold after the caller answers starts over; leaving the hold removes the open strike
+  await pushToTaskHawk(SN, [{ ...t, state: "In Progress" }], th, memory, "ServiceNow", { now });
+  assert.equal(memory[linkId(t)].strike, undefined);
+  tasks.delete(strikeId(t, 1));
+  await pushToTaskHawk(SN, [held], th, memory, "ServiceNow", { now });
+  assert.ok(tasks.get(strikeId(t, 1)) && !tasks.get(strikeId(t, 1)).completed, "strike 1 again");
+  await pushToTaskHawk(SN, [{ ...t, active: false, state: "Resolved" }], th, memory, "ServiceNow", { now });
+  assert.equal(tasks.get(strikeId(t, 1)).deleted, true, "open strike removed when the ticket is resolved");
+  // Turned off: none
+  const { th: th4, tasks: tasks4 } = fakeTaskHawk();
+  const m4 = {};
+  await pushToTaskHawk(SN, [t], th4, m4, "ServiceNow", { now, strikes: false });
+  await pushToTaskHawk(SN, [held], th4, m4, "ServiceNow", { now, strikes: false });
+  assert.equal([...tasks4.keys()].filter((k) => k.startsWith("sn-strike")).length, 0);
 });

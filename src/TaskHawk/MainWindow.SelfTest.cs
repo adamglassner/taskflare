@@ -607,6 +607,30 @@ public partial class MainWindow
             AreEqual(2, ((System.Text.Json.Nodes.JsonArray)await Call("GET", "all?done=today&label=INC0012345")).Count, "done today");
             TaskStore.Delete(other);
 
+            // 1.7: notes, timer, report and templates for see_all apps
+            var sht = (await Call("GET", "all?label=INC0012345"))[0];
+            var shId = sht["id"].GetValue<string>();
+            var edited = await Call("PATCH", "task/" + shId, new { notes = "Dan prefers a call after 2", timer = "start" });
+            Assert(edited["timing"].GetValue<bool>() && edited["notes"].GetValue<string>().Contains("after 2"), "notes saved and timer started");
+            Assert(shTask.IsTiming, "timing in TaskHawk");
+            shTask.Sessions[^1].Start = DateTime.Now.AddMinutes(-45);
+            var stopped = await Call("PATCH", "task/" + shId, new { timer = "stop" });
+            Assert(stopped["time_spent"].GetValue<long>() >= 45 * 60 - 5, "45 minutes saved: " + stopped["time_spent"]);
+            var rep = await Call("GET", "report");
+            Assert(rep["text"].GetValue<string>().Contains("Time worked"), "report text: " + rep["text"]);
+            Templates.Put(new Templates.Template { Name = "Laptop swap", Tasks = { new Templates.Item { Title = "Back up the old laptop", Offset = 0 }, new Templates.Item { Title = "Ship the old one back", Offset = 3, Steps = { "Print the label" } } } });
+            var tpls = (System.Text.Json.Nodes.JsonArray)await Call("GET", "templates");
+            Assert(tpls.Any(x => x["name"].GetValue<string>() == "Laptop swap"), "templates listed");
+            var applied = await Call("POST", "templates/apply", new { name = "Laptop swap", list = "RITM0099 laptop", start = "2027-01-04", label = "RITM0099" });
+            AreEqual(2, applied["added"].GetValue<int>(), "template tasks added");
+            var swapList = TaskStore.FindList(applied["list_id"].GetValue<string>());
+            var ship = TaskStore.Tasks.First(x => x.ListId == swapList.Id && x.Title.StartsWith("Ship"));
+            AreEqual(new DateTime(2027, 1, 7), ship.Due, "due counted from the start day");
+            AreEqual(1, ship.Steps.Count, "steps copied");
+            foreach (var x in TaskStore.Tasks.Where(x => x.ListId == swapList.Id).ToList()) TaskStore.Delete(x);
+            TaskStore.DeleteList(swapList);
+            Templates.Remove(Templates.Find("Laptop swap"));
+
             // Someone else: refused, and no token
             LinkServer.AskToAllow = _ => Task.FromResult(false);
             http.DefaultRequestHeaders.Authorization = null;
@@ -662,6 +686,76 @@ public partial class MainWindow
             await Settle(200);
             AreEqual("completed", _view, "Reveal of a completed task");
             TaskStore.Delete(t);
+            ShowView("myday");
+        });
+
+        await Test("Follow up, timer, report and templates", async () =>
+        {
+            var list = TaskStore.Lists.First();
+            var quiet = new TaskItem { Title = "Laptop won't dock", ListId = list.Id, LinkApp = "ServiceNow", LinkId = "sn:incident:abc", LinkLabel = "INC0012001 · On Hold", LinkUrl = "https://example.service-now.com/incident.do?sys_id=abc", SourceUpdated = DateTime.Now.AddDays(-9) };
+            var busy = new TaskItem { Title = "New hire setup", ListId = list.Id, LinkApp = "ServiceNow", LinkId = "sn:sc_task:def", LinkLabel = "SCTASK0040002 · Work in Progress", SourceUpdated = DateTime.Now.AddHours(-2) };
+            TaskStore.Add(quiet);
+            TaskStore.Add(busy);
+            await Settle(200);
+            Assert(quiet.IsStale && !busy.IsStale, "quiet ticket is stale, busy one isn't");
+            ShowView("followup");
+            await Settle(300);
+            Assert(NavFollowUp.Visibility == Visibility.Visible && NavFollowUp.IsChecked == true, "Follow up in the sidebar");
+            Assert(_rows.Contains(quiet) && !_rows.Contains(busy), "only the quiet ticket");
+            Assert(AddArea.Visibility != Visibility.Visible, "no add box in Follow up");
+            await Shot("53-follow-up-light");
+
+            // Timer
+            ShowList(list);
+            await Settle(200);
+            ShowDetail(quiet);
+            await Settle(300);
+            DetailTimer_Click(null, null);
+            Assert(quiet.IsTiming, "timer started");
+            quiet.Sessions[^1].Start = DateTime.Now.AddMinutes(-50);
+            DetailTimer_Click(null, null);
+            Assert(!quiet.IsTiming && quiet.TimeSpent.TotalMinutes >= 49, "timer stopped with 50 minutes");
+            Timers.Start(busy);
+            Timers.Start(quiet);
+            Assert(!busy.IsTiming && quiet.IsTiming, "one timer at a time");
+            quiet.Sessions[^1].Start = DateTime.Now.AddMinutes(-5);
+            await Settle(300);
+            await Shot("54-task-timer-light");
+            Timers.Stop(quiet);
+            var csv = Timers.TimesheetCsv(Timers.WeekStart(DateTime.Today));
+            Assert(csv.Contains("INC0012001") && csv.Split('\n')[0].Contains("Ticket"), "timesheet: " + csv.Split('\n')[0]);
+
+            // Weekly report
+            TaskStore.SetCompleted(busy, true);
+            var report = WeekReport.Build();
+            Assert(report.Contains("SCTASK0040002") && report.Contains("INC0012001") && report.Contains("On Hold"), "report: " + report);
+
+            // Templates
+            var tl = TaskStore.AddList("New hire: Sam");
+            TaskStore.Add(new TaskItem { Title = "Order the laptop", ListId = tl.Id, Due = new DateTime(2027, 1, 1) });
+            TaskStore.Add(new TaskItem { Title = "Make the AD account", ListId = tl.Id, Due = new DateTime(2027, 1, 4), Important = true });
+            var tpl = Templates.FromList(tl, "New hire");
+            Templates.Put(tpl);
+            AreEqual(2, tpl.Tasks.Count, "template tasks");
+            AreEqual(3, tpl.Tasks.First(x => x.Title.StartsWith("Make")).Offset, "offset from the first due date");
+            var round = Templates.Import(Templates.Export(tpl));
+            AreEqual("New hire", round.Name, "export/import");
+            var (nl, made) = Templates.Apply(tpl, "New hire: Priya", new DateTime(2027, 2, 1));
+            AreEqual(new DateTime(2027, 2, 4), made.First(x => x.Title.StartsWith("Make")).Due, "dates counted from the new start");
+            ShowSettings();
+            await Settle(300);
+            var sv = FindChild<System.Windows.Controls.ScrollViewer>(SettingsPage);
+            sv?.ScrollToVerticalOffset(2300);
+            await Settle(300);
+            await Shot("55-settings-templates-light");
+            foreach (var l in new[] { tl, nl })
+            {
+                foreach (var x in TaskStore.Tasks.Where(x => x.ListId == l.Id).ToList()) TaskStore.Delete(x);
+                TaskStore.DeleteList(l);
+            }
+            Templates.Remove(Templates.Find("New hire"));
+            TaskStore.Delete(quiet);
+            TaskStore.Delete(busy);
             ShowView("myday");
         });
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+- **Follow up**, a new section in the sidebar (it shows up once you have ServiceNow tickets). Tickets that haven't changed in ServiceNow for 3 business days land there, quietest first, with an orange "Quiet 5 days" tag on the task everywhere else too. Change how long in Settings › Tickets and templates.
+- **A timer on every task.** Start it in the task's details; starting one stops the one before. The time shows on the task, and goes into the weekly report and timesheet.
+- **Weekly report:** ⋯ › Copy this week's report puts tickets closed (by type), what's still open with its state, and time worked on the clipboard, ready to paste into Teams or an email.
+- **Timesheet:** ⋯ › Export this week's timesheet saves a CSV (hours per task per day) that opens in Excel or GridHawk.
+- **Checklist templates:** ⋯ › Save as a template on any list, then ⋯ › New list from a template makes a new list with due dates counted from the start day you pick (a new hire's first day, say). Export a template to share it, and import one in Settings.
+- **TaskHawk for ServiceNow 1.7:** sends when each ticket last changed (for Follow up), reminds you 2 hours before a ticket's SLA runs out (or 1 or 4, or off), and makes three-strike follow-up tasks when a ticket goes On Hold, Awaiting or Pending: "Strike 1 of 3" due today, the next one 2 business days after you tick off the last, removed when the caller answers. Both can be turned off in the extension.
+- Linked apps that can see your tasks (SnipHawk) can now save notes on a task, start and stop its timer, get the weekly report, and make a list from a template.
+
 ## 1.6.0
 
 - **Completed**, a new section in the sidebar under Tasks. Everything you check off moves there (ServiceNow tickets too, when they're closed or you tick them off), grouped into Today, Yesterday, Earlier this week, Earlier this month and Older, newest first, with the list each task came from. Uncheck one to put it back in its list. The sidebar shows how many you finished today, and the ⋯ menu has **Delete all completed tasks**.

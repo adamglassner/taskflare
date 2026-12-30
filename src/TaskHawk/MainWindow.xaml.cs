@@ -52,7 +52,12 @@ public partial class MainWindow : Window
         LinkServer.StatusChanged += () => Dispatcher.InvokeAsync(() => { if (_view == "settings") BuildSettings(); });
         ThemeManager.ThemeChanged += UpdateThemeButton;
         var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        clock.Tick += (_, _) => UpdateSyncStatus();
+        clock.Tick += (_, _) =>
+        {
+            UpdateSyncStatus();
+            Timers.Running?.RaiseTime();
+            if (_selected != null && _selected.IsTiming) UpdateTimeCard(_selected);
+        };
         clock.Start();
         TunnelService.Changed += () => Dispatcher.InvokeAsync(RefreshMuseCard);
 
@@ -73,7 +78,7 @@ public partial class MainWindow : Window
         if (s.LastView.StartsWith("list:", StringComparison.Ordinal) && TaskStore.FindList(s.LastView[5..]) is TaskList last)
             ShowList(last);
         else
-            ShowView(s.LastView is "important" or "planned" or "muse" or "tasks" or "completed" ? s.LastView : "myday");
+            ShowView(s.LastView is "important" or "planned" or "muse" or "tasks" or "completed" or "followup" ? s.LastView : "myday");
 
         UpdateThemeButton();
         UpdateSyncStatus();
@@ -102,6 +107,7 @@ public partial class MainWindow : Window
         NavMyDay.IsChecked = view == "myday";
         NavImportant.IsChecked = view == "important";
         NavPlanned.IsChecked = view == "planned";
+        NavFollowUp.IsChecked = view == "followup";
         NavMuse.IsChecked = view == "muse";
         NavTasks.IsChecked = view == "tasks";
         NavCompleted.IsChecked = view == "completed";
@@ -113,7 +119,7 @@ public partial class MainWindow : Window
             SearchBox.Text = "";
         }
         SettingsPage.Visibility = Visibility.Collapsed;
-        if (view is "myday" or "important" or "planned" or "muse" or "tasks" or "completed")
+        if (view is "myday" or "important" or "planned" or "muse" or "tasks" or "completed" or "followup")
         {
             SettingsService.Current.LastView = view;
             SettingsService.Save();
@@ -126,7 +132,7 @@ public partial class MainWindow : Window
     {
         _view = "list";
         _activeList = l;
-        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = false;
+        NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = NavFollowUp.IsChecked = false;
         foreach (var x in TaskStore.Lists) x.IsActive = x == l;
         if (SearchBox.Text.Length > 0) { _search = ""; SearchBox.Text = ""; }
         SettingsPage.Visibility = Visibility.Collapsed;
@@ -234,7 +240,7 @@ public partial class MainWindow : Window
             {
                 _view = "search";
                 SettingsPage.Visibility = Visibility.Collapsed;
-                NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = false;
+                NavMyDay.IsChecked = NavImportant.IsChecked = NavPlanned.IsChecked = NavMuse.IsChecked = NavTasks.IsChecked = NavCompleted.IsChecked = NavFollowUp.IsChecked = false;
                 NavSync.IsChecked = NavSettings.IsChecked = false;
                 foreach (var l in TaskStore.Lists) l.IsActive = false;
             }
@@ -242,7 +248,7 @@ public partial class MainWindow : Window
         }
         else if (_view == "search")
         {
-            ShowView(SettingsService.Current.LastView is "important" or "planned" or "muse" or "tasks" or "completed" ? SettingsService.Current.LastView : "myday");
+            ShowView(SettingsService.Current.LastView is "important" or "planned" or "muse" or "tasks" or "completed" or "followup" ? SettingsService.Current.LastView : "myday");
         }
     }
 
@@ -292,6 +298,7 @@ public partial class MainWindow : Window
             "myday" => all.Where(t => t.InMyDay || (t.Due.HasValue && t.Due.Value.Date <= today && (!t.Completed || t.CompletedAt?.Date == today))),
             "important" => all.Where(t => t.Important),
             "planned" => all.Where(t => t.Due.HasValue),
+            "followup" => all.Where(t => t.IsStale),
             "muse" => all.Where(t => t.FromAi),
             "tasks" => all.Where(TaskStore.InInbox),
             "completed" => all.Where(t => t.Completed),
@@ -398,6 +405,7 @@ public partial class MainWindow : Window
                 Group("c-month", "Earlier this month", done.Where(t => When(t) < today.AddDays(-6) && When(t) >= today.AddDays(-30)));
                 Group("c-older", "Older", done.Where(t => When(t) < today.AddDays(-30)));
             }
+            else if (_view == "followup") rows.AddRange(open.OrderByDescending(t => FollowUp.QuietDays(t) ?? 0));
             else rows.AddRange(open);
 
             if (done.Count > 0 && _view == "search")
@@ -470,6 +478,14 @@ public partial class MainWindow : Window
                 emptyGlyph = ""; emptyTitle = "No due dates";
                 emptyText = "Tasks with due dates show up here, grouped by when they're due.";
                 break;
+            case "followup":
+                title = "Follow up"; glyph = "\uE823";
+                int sd = Math.Max(1, SettingsService.Current.StaleDays);
+                sub = $"{openCount} ticket{(openCount == 1 ? "" : "s")} with no update in {sd}+ business day{(sd == 1 ? "" : "s")}";
+                emptyGlyph = "\uE73E"; emptyTitle = "All caught up";
+                emptyText = $"ServiceNow tickets that haven't changed in {sd} business days show up here, quietest first. Change how long in Settings.";
+                canAdd = false;
+                break;
             case "muse":
                 title = "Added by AI"; glyph = "";
                 sub = MuseServer.IsRunning ? $"{openCount} open · AI connector is on" : $"{openCount} open · AI connector is off (Settings › AI assistants)";
@@ -516,7 +532,7 @@ public partial class MainWindow : Window
         else ViewGlyph.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         AddArea.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
         SuggestButton.Visibility = _view == "myday" ? Visibility.Visible : Visibility.Collapsed;
-        SortButton.Visibility = _view == "completed" ? Visibility.Collapsed : Visibility.Visible;
+        SortButton.Visibility = _view is "completed" or "followup" ? Visibility.Collapsed : Visibility.Visible;
         EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyGlyph.Text = emptyGlyph;
         EmptyTitle.Text = emptyTitle;
@@ -533,6 +549,8 @@ public partial class MainWindow : Window
         CountMyDay.Text = C(open.Count(t => t.InMyDay || (t.Due.HasValue && t.Due.Value.Date <= today)));
         CountImportant.Text = C(open.Count(t => t.Important));
         CountPlanned.Text = C(open.Count(t => t.Due.HasValue));
+        CountFollowUp.Text = C(open.Count(t => t.IsStale));
+        NavFollowUp.Visibility = TaskStore.Tasks.Any(FollowUp.IsServiceNow) || _view == "followup" ? Visibility.Visible : Visibility.Collapsed;
         CountMuse.Text = C(open.Count(t => t.FromAi));
         CountTasks.Text = C(open.Count(TaskStore.InInbox));
         CountCompleted.Text = C(TaskStore.Tasks.Count(t => t.Completed && (t.CompletedAt ?? t.UpdatedAt).Date == today));
@@ -877,6 +895,24 @@ public partial class MainWindow : Window
             try { Clipboard.SetText(ViewTitle.Text + Environment.NewLine + string.Join(Environment.NewLine, lines)); } catch { }
         };
         menu.Items.Add(copy);
+        menu.Items.Add(new Separator());
+        var report = new MenuItem { Header = "Copy this week's report", Icon = new TextBlock { Text = "\uE8C8" }, ToolTip = "Tickets closed, what's still open, and time worked, to paste into Teams or an email" };
+        report.Click += (_, _) => CopyWeekReport();
+        menu.Items.Add(report);
+        var sheet = new MenuItem { Header = "Export this week's timesheet…", Icon = new TextBlock { Text = "\uE916" } };
+        sheet.Click += (_, _) => ExportTimesheet();
+        sheet.IsEnabled = TaskStore.Tasks.Any(t => t.HasTime);
+        menu.Items.Add(sheet);
+        var fromTpl = new MenuItem { Header = "New list from a template…", Icon = new TextBlock { Text = "\uE8A5" } };
+        fromTpl.Click += (_, _) => NewFromTemplate();
+        menu.Items.Add(fromTpl);
+        if (_view == "list" && _activeList != null)
+        {
+            var asTpl = new MenuItem { Header = "Save as a template…", Icon = new TextBlock { Text = "\uE74E" } };
+            var listForTpl = _activeList;
+            asTpl.Click += (_, _) => SaveAsTemplate(listForTpl);
+            menu.Items.Add(asTpl);
+        }
         if (_view == "list" && _activeList != null)
         {
             menu.Items.Add(new Separator());
@@ -1184,6 +1220,7 @@ public partial class MainWindow : Window
         SetRow(DetailPriority, t.HasPriority ? t.PriorityText + (t.Priority == Priority.High ? "" : " priority") : "Set priority", t.HasPriority,
             t.Priority == Priority.High);
         SetRow(DetailList, "List: " + t.ListName, false);
+        UpdateTimeCard(t);
         DetailLinkCard.Visibility = t.IsLinked ? Visibility.Visible : Visibility.Collapsed;
         if (t.IsLinked)
         {
@@ -1198,6 +1235,105 @@ public partial class MainWindow : Window
             if (sn && string.IsNullOrWhiteSpace(t.LinkLabel)) DetailLinkLabel.Text = "A ServiceNow ticket";
         }
         DetailCreated.Text = t.Completed && t.CompletedAt.HasValue ? "Completed " + Dates.Friendly(t.CompletedAt.Value).ToLowerInvariantFirst() : t.CreatedText;
+    }
+
+    private void UpdateTimeCard(TaskItem t)
+    {
+        DetailTimeText.Text = t.HasTime ? Durations.Short(t.TimeSpent) + (t.IsTiming ? " · timing now" : "") : "Nothing yet";
+        DetailTimerButton.Content = t.IsTiming ? "Stop timer" : t.HasTime ? "Start again" : "Start timer";
+        DetailTimerButton.Style = Ui.S(t.IsTiming ? "PrimaryButton" : "GhostButton");
+        DetailTimeCard.Visibility = t.Completed && !t.HasTime ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void DetailTimer_Click(object sender, RoutedEventArgs e)
+    {
+        var t = _selected;
+        if (t == null) return;
+        var was = Timers.Running;
+        Timers.Toggle(t);
+        UpdateTimeCard(t);
+        if (t.IsTiming) ShowInToast(was != null && was != t ? $"Timing this task (stopped “{ShortTitle(was.Title)}”)" : "Timing this task");
+        else ShowInToast("Time saved: " + Durations.Short(t.TimeSpent));
+    }
+
+    private static string ShortTitle(string s) => s.Length > 40 ? s[..40] + "…" : s;
+
+    private void CopyWeekReport()
+    {
+        var text = WeekReport.Build();
+        try { Clipboard.SetText(text); ShowInToast("Copied this week's report"); } catch { ShowInToast("Couldn't copy. Try again."); }
+    }
+
+    private void ExportTimesheet()
+    {
+        var monday = Timers.WeekStart(DateTime.Today);
+        var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV (opens in Excel or GridHawk)|*.csv", FileName = $"TaskHawk timesheet {monday:yyyy-MM-dd}.csv" };
+        if (dlg.ShowDialog(this) != true) return;
+        try { System.IO.File.WriteAllText(dlg.FileName, Timers.TimesheetCsv(monday), new System.Text.UTF8Encoding(true)); ShowInToast("Saved the timesheet"); }
+        catch (Exception ex) { Confirm.Info(this, "Couldn't save the timesheet", ex.Message); }
+    }
+
+    private void SaveAsTemplate(TaskList list)
+    {
+        var w = Ui.MakeDialog(this, "Save as a template", "\uE8A5", "Make new lists like this one later, with due dates counted from the day you pick.", 440);
+        w.Body.Children.Add(Ui.Text("Name", "Text", 13.5, FontWeights.SemiBold));
+        var name = new TextBox { Text = list.Name, Margin = new Thickness(0, 6, 0, 0) };
+        w.Body.Children.Add(name);
+        var hint = Ui.Text("Saves the list's open tasks (or all of them if none are open) with notes, steps and due dates. A template with the same name is replaced.", "TextSecondary", 12.5);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.Margin = new Thickness(0, 8, 0, 0);
+        w.Body.Children.Add(hint);
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var save = new Button { Content = "Save template", IsDefault = true, Style = Ui.S("PrimaryButton") };
+        save.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(name.Text)) return;
+            Templates.Put(Templates.FromList(list, name.Text.Trim()));
+            w.Close();
+            ShowInToast($"Saved the template “{name.Text.Trim()}”");
+        };
+        w.Body.Children.Add(Ui.Buttons(cancel, save));
+        name.SelectAll();
+        name.Focus();
+        w.ShowDialog();
+    }
+
+    /// <summary>A new list from a template, due dates counted from a start day.</summary>
+    public void NewFromTemplate(Templates.Template pick = null)
+    {
+        if (Templates.All.Count == 0)
+        {
+            Confirm.Info(this, "No templates yet", "Open a list, then ⋯ › Save as a template. Or import a template file in Settings › Templates.");
+            return;
+        }
+        var w = Ui.MakeDialog(this, "New list from a template", "\uE8A5", null, 460);
+        w.Body.Children.Add(Ui.Text("Template", "Text", 13.5, FontWeights.SemiBold));
+        var box = new ComboBox { Margin = new Thickness(0, 6, 0, 12), ItemsSource = Templates.All, DisplayMemberPath = "Name", SelectedItem = pick ?? Templates.All[0] };
+        w.Body.Children.Add(box);
+        w.Body.Children.Add(Ui.Text("List name", "Text", 13.5, FontWeights.SemiBold));
+        var name = new TextBox { Margin = new Thickness(0, 6, 0, 12), Text = ((Templates.Template)box.SelectedItem).Name };
+        box.SelectionChanged += (_, _) => { if (box.SelectedItem is Templates.Template tp) name.Text = tp.Name; };
+        w.Body.Children.Add(name);
+        w.Body.Children.Add(Ui.Text("Start day", "Text", 13.5, FontWeights.SemiBold));
+        DateTime start = DateTime.Today;
+        var startBtn = new Button { Content = start.ToString("dddd, MMMM d"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        startBtn.Click += (_, _) => DatePopup.Open(startBtn, start, false, null, (d, _) => { if (d is DateTime x) { start = x; startBtn.Content = x.ToString("dddd, MMMM d"); } }, "Start day");
+        w.Body.Children.Add(startBtn);
+        var hint = Ui.Text("Due dates are counted from this day, like a new hire's start date.", "TextSecondary", 12.5);
+        hint.Margin = new Thickness(0, 6, 0, 0);
+        w.Body.Children.Add(hint);
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var make = new Button { Content = "Make list", IsDefault = true, Style = Ui.S("PrimaryButton") };
+        make.Click += (_, _) =>
+        {
+            if (box.SelectedItem is not Templates.Template tp) return;
+            var (list, made) = Templates.Apply(tp, name.Text, start);
+            w.Close();
+            ShowList(list);
+            ShowInToast($"Made “{list.Name}” with {made.Count} task{(made.Count == 1 ? "" : "s")}");
+        };
+        w.Body.Children.Add(Ui.Buttons(cancel, make));
+        w.ShowDialog();
     }
 
     private void DetailLinkOpen_Click(object sender, RoutedEventArgs e)

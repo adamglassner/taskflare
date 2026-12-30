@@ -13,6 +13,8 @@ const DEFAULTS = {
   method: "",
   lastSync: 0,
   lastCounts: null,
+  slaWarnHours: 2,         // 1.7: remind me this many hours before a ticket's SLA runs out (0 = off)
+  strikes: true,           // 1.7: three-strike follow-up tasks when a ticket is waiting on the caller
 };
 
 const get = async () => ({ ...DEFAULTS, ...(await chrome.storage.local.get(null)) });
@@ -163,12 +165,17 @@ async function syncNow() {
       });
       await set({ ways });
       // A due date from the SLA when the ticket has none
-      if (s.slaDue !== false && tickets.some((t) => t.active && !t.due)) {
+      const warn = s.slaWarnHours ?? 2;
+      if ((s.slaDue !== false && tickets.some((t) => t.active && !t.due)) || (warn > 0 && tickets.some((t) => t.active))) {
         const sla = await readSlaDue(s.instance, get_);
-        for (const t of tickets) if (!t.due && sla[t.sysId]) t.due = sla[t.sysId];
+        for (const t of tickets) {
+          if (!sla[t.sysId]) continue;
+          if (!t.due && s.slaDue !== false) t.due = sla[t.sysId].due;
+          t.slaAt = sla[t.sysId].at;
+        }
       }
       const memory = s.memory ?? {};
-      const counts = await pushToTaskHawk(s.instance, tickets, thClient(found.port, s.token), memory, s.listName || "ServiceNow");
+      const counts = await pushToTaskHawk(s.instance, tickets, thClient(found.port, s.token), memory, s.listName || "ServiceNow", { slaWarnHours: warn, strikes: s.strikes !== false });
       const open = tickets.filter((t) => t.active).length;
       await set({ memory, status: "ok", message: "", method: [...methods].join(", "), lastSync: Date.now(), lastCounts: { ...counts, open } });
     } catch (e) {

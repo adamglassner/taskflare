@@ -98,6 +98,22 @@ public sealed class TaskItem : Notify
     [JsonIgnore] public bool IsLinked => !string.IsNullOrEmpty(LinkApp) && !string.IsNullOrEmpty(LinkId);
     [JsonIgnore] public string LinkText => !IsLinked ? "" : string.IsNullOrWhiteSpace(LinkLabel) ? LinkApp : LinkLabel;
 
+    /// <summary>1.7: when the linked item last changed where it lives (a ServiceNow ticket's "Updated"), for follow-up nudges.</summary>
+    public DateTime? SourceUpdated { get => _sourceUpdated; set { if (Set(ref _sourceUpdated, value)) Raise(nameof(IsStale), nameof(StaleText)); } }
+    private DateTime? _sourceUpdated;
+    [JsonIgnore] public bool IsStale => TaskHawk.Services.FollowUp.IsStale(this);
+    [JsonIgnore] public string StaleText => IsStale ? $"No update in {TaskHawk.Services.FollowUp.QuietDays(this)} days" : "";
+    public void RaiseStale() => Raise(nameof(IsStale), nameof(StaleText));
+
+    // ---- Time spent (1.7) ----
+    /// <summary>Time worked on this task, in sessions (start → end, local time). The running one has no end yet.</summary>
+    public List<TimeSession> Sessions { get; set; } = new();
+    [JsonIgnore] public bool IsTiming => Sessions.Count > 0 && Sessions[^1].End == null;
+    [JsonIgnore] public TimeSpan TimeSpent => TimeSpan.FromTicks(Sessions.Sum(x => ((x.End ?? DateTime.Now) - x.Start).Ticks > 0 ? ((x.End ?? DateTime.Now) - x.Start).Ticks : 0));
+    [JsonIgnore] public bool HasTime => Sessions.Count > 0;
+    [JsonIgnore] public string TimeText => HasTime ? (IsTiming ? "● " : "") + Durations.Short(TimeSpent) : "";
+    public void RaiseTime() => Raise(nameof(IsTiming), nameof(TimeSpent), nameof(HasTime), nameof(TimeText));
+
     public void ClearLink()
     {
         LinkApp = null;
@@ -232,6 +248,9 @@ public sealed class TaskItem : Notify
         LinkId = o.LinkId;
         LinkUrl = o.LinkUrl;
         LinkLabel = o.LinkLabel;
+        SourceUpdated = o.SourceUpdated;
+        Sessions = o.Sessions?.Select(x => new TimeSession { Start = x.Start, End = x.End }).ToList() ?? new();
+        RaiseTime();
         CreatedAt = o.CreatedAt;
         UpdatedAt = o.UpdatedAt;
         Deleted = o.Deleted;
@@ -414,5 +433,45 @@ public static class Dates
                 return d;
             default: return d;
         }
+    }
+}
+
+/// <summary>A stretch of time worked on a task.</summary>
+public sealed class TimeSession
+{
+    public DateTime Start { get; set; }
+    public DateTime? End { get; set; }
+}
+
+public static class Durations
+{
+    /// <summary>"45 min", "1 h 15 min", "under a minute".</summary>
+    public static string Short(TimeSpan t)
+    {
+        var m = (int)Math.Round(t.TotalMinutes);
+        if (m < 1) return "under a minute";
+        if (m < 60) return $"{m} min";
+        return m % 60 == 0 ? $"{m / 60} h" : $"{m / 60} h {m % 60} min";
+    }
+
+    /// <summary>"45 minutes", "1 hour 15 minutes", for writing into a ticket.</summary>
+    public static string Long(TimeSpan t)
+    {
+        var m = (int)Math.Round(t.TotalMinutes);
+        if (m < 1) return "less than a minute";
+        string Mins(int x) => x == 1 ? "1 minute" : $"{x} minutes";
+        if (m < 60) return Mins(m);
+        var h = m / 60;
+        var hs = h == 1 ? "1 hour" : $"{h} hours";
+        return m % 60 == 0 ? hs : $"{hs} {Mins(m % 60)}";
+    }
+
+    /// <summary>Whole business days (Mon–Fri) from one date to another.</summary>
+    public static int BusinessDaysBetween(DateTime from, DateTime to)
+    {
+        int n = 0;
+        for (var d = from.Date.AddDays(1); d <= to.Date; d = d.AddDays(1))
+            if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) n++;
+        return n;
     }
 }

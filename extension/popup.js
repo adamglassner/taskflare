@@ -33,7 +33,9 @@ function render(s) {
   btn.textContent = s.status === "not-linked" || s.status === "refused" ? "Link with TaskHawk" : s.status === "sign-in" ? "Open ServiceNow" : "Sync now";
   if (document.activeElement !== $("instance")) $("instance").value = s.instance || "";
   if (document.activeElement !== $("listName")) $("listName").value = s.listName || "ServiceNow";
-  for (const box of document.querySelectorAll(".check input")) box.checked = s.tables.includes(box.value);
+  for (const box of document.querySelectorAll(".check input[value]")) box.checked = s.tables.includes(box.value);
+  $("slaWarn").value = String(s.slaWarnHours ?? 2);
+  $("strikes").checked = s.strikes !== false;
 }
 
 $("mainBtn").addEventListener("click", async () => {
@@ -52,8 +54,8 @@ $("saveBtn").addEventListener("click", async () => {
     const ok = await chrome.permissions.request({ origins: [`${instance}/*`] });
     if (!ok) { $("saved").textContent = "The extension needs permission to read that site."; return; }
   }
-  const tables = [...document.querySelectorAll(".check input")].filter((b) => b.checked).map((b) => b.value);
-  render(await send({ type: "save", settings: { instance, tables, listName: $("listName").value.trim() || "ServiceNow" } }));
+  const tables = [...document.querySelectorAll(".check input[value]")].filter((b) => b.checked).map((b) => b.value);
+  render(await send({ type: "save", settings: { instance, tables, listName: $("listName").value.trim() || "ServiceNow", slaWarnHours: Number($("slaWarn").value), strikes: $("strikes").checked } }));
   $("saved").textContent = "Saved";
   setTimeout(() => ($("saved").textContent = ""), 2000);
   render(await send({ type: "sync" }));

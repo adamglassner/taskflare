@@ -49,7 +49,7 @@ export async function readTable(instance, table, get, prefer = "") {
         if (head.includes("number")) {
           return {
             method: "CSV export",
-            tickets: rows.slice(1).filter((r) => r.length > 1).map((r) => fromRecord(table, Object.fromEntries(FIELDS.map((f) => [f, col(r, f)])))),
+            tickets: rows.slice(1).filter((r) => r.length > 1).map((r) => fromRecord(table, Object.fromEntries(FIELDS.map((f) => [f, col(r, f)])), true)),
           };
         }
       }
@@ -85,7 +85,7 @@ export function stateName(table, raw) {
   return s;
 }
 
-function fromRecord(table, r) {
+function fromRecord(table, r, localTimes = false) {
   const v = (x) => (x && typeof x === "object" ? x.value ?? x.display_value ?? "" : x ?? "");
   const priority = parseInt(String(v(r.priority)).trim(), 10);
   return {
@@ -97,8 +97,44 @@ function fromRecord(table, r) {
     priority: Number.isFinite(priority) ? priority : null,
     due: toDate(String(v(r.due_date))),
     state: stateName(table, v(r.state)),
+    updated: localTimes ? localToUtcIso(String(v(r.sys_updated_on))) : toUtcIso(String(v(r.sys_updated_on))),
   };
 }
+
+/** ServiceNow's raw "2026-12-30 17:05:00" (UTC, as JSONv2 gives it) → "2026-12-30T17:05:00Z"; anything else → null. */
+export function toUtcIso(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(s ?? "").trim());
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? "00"}Z` : null;
+}
+
+/** The CSV export shows times in your own time zone: "2026-12-30 12:05:00" (local) → UTC ISO; other formats → null. */
+export function localToUtcIso(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(s ?? "").trim());
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0));
+  return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** A local time as TaskHawk's reminder format, "2026-12-30T15:00". */
+export function localStamp(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** Adds business days (skips Saturday and Sunday) to a date: "2026-12-31" + 2 → "2027-01-04". */
+export function addBusinessDays(date, n) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  let left = n;
+  while (left > 0) {
+    d.setDate(d.getDate() + 1);
+    if (d.getDay() !== 0 && d.getDay() !== 6) left--;
+  }
+  const p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Waiting on the caller: On Hold, Awaiting…, Pending. */
+export const isAwaiting = (t) => t.active && /on hold|awaiting|pending/i.test(t.state ?? "");
 
 /**
  * When each of your tickets' SLAs runs out (the earliest active one), by ticket sys_id: { sys1: "2026-12-30" }.
@@ -113,8 +149,10 @@ export async function readSlaDue(instance, get) {
     const out = {};
     for (const r of data.records ?? []) {
       const task = typeof r.task === "object" ? r.task?.value : r.task;
-      const end = toDate(String((typeof r.planned_end_time === "object" ? r.planned_end_time?.value : r.planned_end_time) ?? ""));
-      if (task && end && (!out[task] || end < out[task])) out[task] = end;
+      const raw = String((typeof r.planned_end_time === "object" ? r.planned_end_time?.value : r.planned_end_time) ?? "");
+      const at = toUtcIso(raw);
+      // 1.7: when exactly it runs out (UTC), for the SLA warning. The date stays local.
+      if (task && at && (!out[task] || at < out[task].at)) out[task] = { due: toDate(localStamp(new Date(at))), at };
     }
     return out;
   } catch { return {}; }
@@ -158,8 +196,16 @@ export const taskTitle = (t) => (t.title ? `${t.number}: ${t.title}` : t.number)
  * memory: what was last sent per ticket ({ [linkId]: { active, title, due, important, gone } }), changed in place.
  * Only changes in ServiceNow are sent, so ticking a task off in TaskHawk sticks until the ticket itself changes.
  */
-export async function pushToTaskHawk(instance, tickets, th, memory, listName = "ServiceNow") {
-  const result = { added: 0, closed: 0, updated: 0, reopened: 0 };
+export async function pushToTaskHawk(instance, tickets, th, memory, listName = "ServiceNow", opts = {}) {
+  const result = { added: 0, closed: 0, updated: 0, reopened: 0, strikes: 0 };
+  const now = opts.now ?? new Date();
+  const warnHours = opts.slaWarnHours ?? 2;
+  /** The SLA warning: N hours before the SLA runs out, if that's still ahead. */
+  const reminderFor = (t) => {
+    if (!warnHours || !t.slaAt || !t.active) return null;
+    const at = new Date(new Date(t.slaAt).getTime() - warnHours * 3600_000);
+    return at > now ? localStamp(at) : null;
+  };
   let listId = null;
   for (const t of tickets) {
     if (!t.sysId || !t.number) continue;
@@ -175,10 +221,11 @@ export async function pushToTaskHawk(instance, tickets, th, memory, listName = "
       }
       const r = await th("PUT", `tasks/${encodeURIComponent(id)}`, {
         title: taskTitle(t), completed: false, list_id: listId, label: ticketLabel(t), url: ticketUrl(instance, t),
-        due_date: t.due, important, create: true,
+        due_date: t.due, important, create: true, source_updated: t.updated,
+        ...(reminderFor(t) ? { reminder: reminderFor(t) } : {}),
       });
       if (r.status === 200 || r.status === 201) {
-        memory[id] = { active: true, title: t.title, due: t.due, important, state: t.state };
+        memory[id] = { active: true, title: t.title, due: t.due, important, state: t.state, updated: t.updated, reminder: reminderFor(t) };
         if (r.status === 201) result.added++;
       }
       continue;
@@ -192,15 +239,79 @@ export async function pushToTaskHawk(instance, tickets, th, memory, listName = "
     if ((was.due ?? null) !== (t.due ?? null)) body.due_date = t.due;
     if (was.important !== important) body.important = important;
     if ((was.state ?? "") !== (t.state ?? "") && t.state) body.label = ticketLabel(t);
+    if (t.updated && was.updated !== t.updated) body.source_updated = t.updated;
+    const rem = reminderFor(t);
+    if (rem && was.reminder !== rem) body.reminder = rem;
     if (Object.keys(body).length === 0) continue;
     const r = await th("PUT", `tasks/${encodeURIComponent(id)}`, body);
     if (r.status === 410) { memory[id] = { ...was, gone: true }; continue; }
     if (r.status === 200) {
-      memory[id] = { active: t.active, title: t.title, due: t.due, important, state: t.state };
+      memory[id] = { ...was, active: t.active, title: t.title, due: t.due, important, state: t.state, updated: t.updated ?? was.updated, reminder: rem ?? was.reminder };
       if (!("completed" in body)) result.updated++;
     }
   }
+  if (opts.strikes !== false) result.strikes = await strikeTasks(instance, tickets, th, memory, now, listId, listName);
   return result;
+}
+
+export const strikeId = (t, n) => `sn-strike:${t.table}:${t.sysId}:${n}`;
+const STRIKE_TEXT = [
+  "first try reaching the caller",
+  "second try reaching the caller",
+  "last try, then resolve the ticket if there's still no answer",
+];
+
+/**
+ * Three-strike follow-ups (1.7). When a ticket goes On Hold / Awaiting / Pending, a "Strike 1 of 3" task is
+ * made, due today. Tick it off and "Strike 2 of 3" comes 2 business days later, then "Strike 3 of 3".
+ * When the ticket stops waiting (the caller answered, or it's closed), the open strike task goes away.
+ * memory[linkId].strike = { n, list } remembers the current strike.
+ */
+export async function strikeTasks(instance, tickets, th, memory, now = new Date(), listId = null, listName = "ServiceNow") {
+  let made = 0;
+  const list = async () => {
+    if (listId == null) {
+      const l = await th("POST", "lists", { name: listName });
+      listId = l.status === 200 ? l.body.id : "";
+    }
+    return listId;
+  };
+  let mine = null; // TaskHawk's view of our linked tasks, read only when needed
+  const done = async (sid) => {
+    if (!mine) {
+      const r = await th("GET", "tasks");
+      mine = new Map((r.status === 200 && Array.isArray(r.body) ? r.body : []).map((x) => [x.link_id, x]));
+    }
+    const x = mine.get(sid);
+    return x ? (x.deleted ? "deleted" : x.completed ? "done" : "open") : "missing";
+  };
+  const today = addBusinessDays(now, 0);
+  for (const t of tickets) {
+    if (!t.sysId || !t.number) continue;
+    const id = linkId(t);
+    const m = memory[id];
+    if (!m || m.gone) continue;
+    const st = m.strike;
+    if (!isAwaiting(t)) {
+      if (st) {
+        // No longer waiting: drop the strike that's still open
+        if ((await done(strikeId(t, st.n))) === "open") await th("DELETE", `tasks/${encodeURIComponent(strikeId(t, st.n))}`);
+        delete m.strike;
+      }
+      continue;
+    }
+    let n = 0, due = today;
+    if (!st) n = 1;
+    else if (st.n < 3 && (await done(strikeId(t, st.n))) === "done") { n = st.n + 1; due = addBusinessDays(now, 2); }
+    if (!n) continue;
+    const r = await th("PUT", `tasks/${encodeURIComponent(strikeId(t, n))}`, {
+      title: `Strike ${n} of 3: ${t.number}, ${STRIKE_TEXT[n - 1]}`,
+      completed: false, label: t.number, url: ticketUrl(instance, t), due_date: due, list_id: await list(), create: true,
+    });
+    if (r.status === 200 || r.status === 201) { m.strike = { n }; made++; }
+    else if (r.status === 410) m.strike = { n: 3 }; // deleted in TaskHawk: stop for this hold
+  }
+  return made;
 }
 
 /**

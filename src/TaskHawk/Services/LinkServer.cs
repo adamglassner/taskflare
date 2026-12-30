@@ -199,7 +199,7 @@ public static class LinkServer
         if (d == null) { await Json(ctx, 503, new JsonObject { ["error"] = "TaskHawk is closing." }); return; }
         var id = seg.Length > 2 ? Uri.UnescapeDataString(seg[2]) : null;
         bool keep = ctx.Request.Query["keep"].ToString() is "1" or "true";
-        if ((what == "all" || what == "complete") && !app.SeeAll)
+        if (what is "all" or "complete" or "task" or "report" or "templates" && !app.SeeAll)
         {
             await Json(ctx, 403, new JsonObject { ["error"] = $"{app.Name} can only see its own tasks. Link it again and allow it to see your tasks." });
             return;
@@ -220,6 +220,11 @@ public static class LinkServer
                 ("show", "POST", not null) => ShowTask(app.Name, id),
                 ("all", "GET", null) => (200, AllJson(label, due, done)),
                 ("complete", "POST", null) => CompleteLabel(label),
+                // 1.7, for apps that may see your tasks: change any task, the week's report, checklist templates
+                ("task", "PATCH" or "PUT", not null) => EditTask(id, body),
+                ("report", "GET", null) => Report(q["days"].ToString()),
+                ("templates", "GET", null) => (200, TemplatesJson()),
+                ("templates", "POST", "apply") => ApplyTemplate(app.Name, body),
                 _ => (404, new JsonObject { ["error"] = "Unknown endpoint." }),
             };
         });
@@ -330,6 +335,13 @@ public static class LinkServer
         ["label"] = t.LinkLabel,
         ["url"] = t.LinkUrl,
         ["app"] = t.LinkApp,
+        // 1.7
+        ["notes"] = t.Notes,
+        ["time_spent"] = (long)t.TimeSpent.TotalSeconds,
+        ["timing"] = t.IsTiming,
+        ["source_updated"] = t.SourceUpdated?.ToString("O"),
+        ["quiet_days"] = FollowUp.QuietDays(t),
+        ["stale"] = FollowUp.IsStale(t),
     };
 
     /// <summary>A task matches a label (a ticket number) by its link label, or a title that starts with or contains it.</summary>
@@ -364,6 +376,49 @@ public static class LinkServer
         }
         if (n > 0) TaskStore.Refresh();
         return (200, new JsonObject { ["completed"] = n });
+    }
+
+    /// <summary>PATCH /link/task/{id} { notes?, completed?, timer: "start"|"stop"? }: an app that may see your tasks changes one.</summary>
+    private static (int, JsonNode) EditTask(string id, JsonObject body)
+    {
+        var t = TaskStore.Find(id);
+        if (t == null || t.Deleted) return (404, new JsonObject { ["error"] = "That task isn't in TaskHawk any more." });
+        if (Str(body, "notes") is { } notes) t.Notes = notes.Length > 4000 ? notes[..4000] : notes;
+        if (body["completed"] is JsonValue c && c.TryGetValue(out bool done) && done != t.Completed) TaskStore.SetCompleted(t, done);
+        switch (Str(body, "timer"))
+        {
+            case "start": Timers.Start(t); break;
+            case "stop": Timers.Stop(t); break;
+        }
+        TaskStore.Update(t);
+        TaskStore.Refresh();
+        return (200, TaskJson(t));
+    }
+
+    private static (int, JsonNode) Report(string days)
+    {
+        int d = int.TryParse(days, out var n) && n is > 0 and <= 90 ? n : 7;
+        return (200, new JsonObject { ["text"] = WeekReport.Build(d), ["days"] = d });
+    }
+
+    private static JsonArray TemplatesJson()
+    {
+        var a = new JsonArray();
+        foreach (var t in Templates.All) a.Add(new JsonObject { ["name"] = t.Name, ["tasks"] = t.Tasks.Count });
+        return a;
+    }
+
+    /// <summary>POST /link/templates/apply { name, list?, start ("YYYY-MM-DD")?, label?, url? }.</summary>
+    private static (int, JsonNode) ApplyTemplate(string app, JsonObject body)
+    {
+        var t = Templates.Find(Str(body, "name"));
+        if (t == null) return (404, new JsonObject { ["error"] = "There's no TaskHawk template by that name." });
+        var start = DateTime.TryParseExact(Str(body, "start") ?? "", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var s) ? s : DateTime.Today;
+        var url = Str(body, "url");
+        if (url != null && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) url = null;
+        var (list, made) = Templates.Apply(t, Str(body, "list"), start, Str(body, "label"), url);
+        TaskStore.Refresh();
+        return (200, new JsonObject { ["list"] = list.Name, ["list_id"] = list.Id, ["added"] = made.Count });
     }
 
     private static JsonArray TasksJson(string app)
@@ -430,6 +485,9 @@ public static class LinkServer
             t.ReminderFired = false;
         }
         if (Str(body, "notes") is { } notes) t.Notes = notes.Length > 4000 ? notes[..4000] : notes;
+        // 1.7: when the item last changed where it lives (ServiceNow's "Updated"), for Follow up
+        if (body.ContainsKey("source_updated"))
+            t.SourceUpdated = DateTime.TryParse(Str(body, "source_updated"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var su) ? su.ToUniversalTime() : null;
     }
 
     private static (int, JsonNode) Remove(string app, string linkId, bool keep)

@@ -37,6 +37,14 @@
     <label class="check"><input type="checkbox" value="sc_task"> Catalog tasks (SCTASK)</label>
     <label class="label" for="listName">TaskHawk list</label>
     <input id="listName" type="text" placeholder="ServiceNow" maxlength="60">
+    <label class="label" for="slaWarn">SLA warning</label>
+    <select id="slaWarn">
+      <option value="0">Off</option>
+      <option value="1">Remind me 1 hour before the SLA runs out</option>
+      <option value="2">Remind me 2 hours before the SLA runs out</option>
+      <option value="4">Remind me 4 hours before the SLA runs out</option>
+    </select>
+    <label class="check"><input type="checkbox" id="strikes"> Three-strike follow-ups when a ticket is waiting on the caller</label>
     <div class="actions"><button id="saveBtn">Save</button><span class="muted" id="saved"></span></div>
   </section>
 

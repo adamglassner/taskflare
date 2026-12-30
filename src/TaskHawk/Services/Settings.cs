@@ -54,6 +54,8 @@ public sealed class AppSettings
     // ---- Linked apps (1.3): other Bytehawk apps on this PC, such as NoteHawk, that link items to tasks ----
     public bool AppLinking { get; set; } = true;
     public int LinkPort { get; set; } = 47812;
+    /// <summary>1.7: a ServiceNow ticket with no update in this many business days shows in Follow up.</summary>
+    public int StaleDays { get; set; } = 3;
     public List<LinkedApp> LinkedApps { get; set; } = new();
 
     // ---- Window ----
