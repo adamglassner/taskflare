@@ -2,7 +2,7 @@
 
 ## 1.7.0
 
-- **Follow up**, a new section in the sidebar (it shows up once you have ServiceNow tickets). Tickets that haven't changed in ServiceNow for 3 business days land there, quietest first, with an orange "Quiet 5 days" tag on the task everywhere else too. Change how long in Settings › Tickets and templates.
+- **Follow up**, a new section in the sidebar (it shows up once you have ServiceNow tickets). Tickets that haven't changed in ServiceNow for 3 business days land there, quietest first, with an orange "No update in 5 days" tag on the task everywhere else too. Change how long in Settings › Tickets and templates.
 - **A timer on every task.** Start it in the task's details; starting one stops the one before. The time shows on the task, and goes into the weekly report and timesheet.
 - **Weekly report:** ⋯ › Copy this week's report puts tickets closed (by type), what's still open with its state, and time worked on the clipboard, ready to paste into Teams or an email.
 - **Timesheet:** ⋯ › Export this week's timesheet saves a CSV (hours per task per day) that opens in Excel or GridHawk.

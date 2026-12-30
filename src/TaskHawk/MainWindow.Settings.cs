@@ -267,7 +267,7 @@ public partial class MainWindow
             var h = Ui.Text("What's new", "Text", 14, FontWeights.SemiBold);
             h.Margin = new Thickness(0, 14, 0, 4);
             about.Children.Add(h);
-            about.Children.Add(Ui.Text(changes, "TextSecondary", 12.5));
+            about.Children.Add(Ui.Text(System.Text.RegularExpressions.Regex.Replace(changes, @"\*\*(.+?)\*\*", "$1"), "TextSecondary", 12.5));
         }
         host.Children.Add(Wrap(about));
     }
