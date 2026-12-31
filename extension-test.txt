@@ -1,0 +1,88 @@
+TAP version 13
+# Subtest: JSONv2: reads raw records
+ok 1 - JSONv2: reads raw records
+  ---
+  duration_ms: 26.5048
+  type: 'test'
+  ...
+# Subtest: CSV export when JSONv2 is turned off
+ok 2 - CSV export when JSONv2 is turned off
+  ---
+  duration_ms: 0.6238
+  type: 'test'
+  ...
+# Subtest: Signed out: says so
+ok 3 - Signed out: says so
+  ---
+  duration_ms: 0.5216
+  type: 'test'
+  ...
+# Subtest: Both turned off: a clear error
+ok 4 - Both turned off: a clear error
+  ---
+  duration_ms: 0.2556
+  type: 'test'
+  ...
+# Subtest: CSV parser: quotes, commas, new lines
+ok 5 - CSV parser: quotes, commas, new lines
+  ---
+  duration_ms: 0.2232
+  type: 'test'
+  ...
+# Subtest: Only ServiceNow's changes are sent
+ok 6 - Only ServiceNow's changes are sent
+  ---
+  duration_ms: 28.7981
+  type: 'test'
+  ...
+# Subtest: Real TaskHawk: link, add, tick off, deleted
+ok 7 - Real TaskHawk: link, add, tick off, deleted
+  ---
+  duration_ms: 635.3361
+  type: 'test'
+  ...
+# Subtest: States: names from numbers, labels with the state
+ok 8 - States: names from numbers, labels with the state
+  ---
+  duration_ms: 0.4393
+  type: 'test'
+  ...
+# Subtest: SLA due dates: earliest per ticket, quiet when not allowed
+ok 9 - SLA due dates: earliest per ticket, quiet when not allowed
+  ---
+  duration_ms: 837.4864
+  type: 'test'
+  ...
+# Subtest: Starts with the way that worked last time
+ok 10 - Starts with the way that worked last time
+  ---
+  duration_ms: 0.6702
+  type: 'test'
+  ...
+# Subtest: Times: raw UTC, CSV local time, business days
+ok 11 - Times: raw UTC, CSV local time, business days
+  ---
+  duration_ms: 21.0359
+  type: 'test'
+  ...
+# Subtest: Ticket update time and SLA warning go to TaskHawk, only when they change
+ok 12 - Ticket update time and SLA warning go to TaskHawk, only when they change
+  ---
+  duration_ms: 0.5676
+  type: 'test'
+  ...
+# Subtest: Three strikes: one at a time while the ticket waits, gone when it stops
+ok 13 - Three strikes: one at a time while the ticket waits, gone when it stops
+  ---
+  duration_ms: 0.8449
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1851.653
