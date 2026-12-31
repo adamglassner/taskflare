@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1
+
+- **TaskHawk for ServiceNow:** fixed Sync getting stuck on "Syncing…". One slow or stuck read could hold up every sync after it, including the one each minute. Now every read from ServiceNow gives up after 45 seconds and every call to TaskHawk after 15, a stuck sync is dropped after 3 minutes, and the popup shows what it's doing ("Reading your tickets from ServiceNow…", "Reading SLAs…", "Sending 12 tickets to TaskHawk…"). If something times out, it says which step.
+
 ## 1.7.0
 
 - **Follow up**, a new section in the sidebar (it shows up once you have ServiceNow tickets). Tickets that haven't changed in ServiceNow for 3 business days land there, quietest first, with an orange "No update in 5 days" tag on the task everywhere else too. Change how long in Settings › Tickets and templates.

@@ -82,6 +82,7 @@ function thClient(port, token) {
   return async (method, path, body) => {
     const res = await fetch(`http://127.0.0.1:${port}/link/${path}`, {
       method,
+      signal: AbortSignal.timeout(15000), // 1.7.1: never wait forever on TaskHawk
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -116,30 +117,44 @@ async function linkWithTaskHawk() {
 async function snGetter(instance) {
   const tabs = await chrome.tabs.query({ url: `${instance}/*` }).catch(() => []);
   const tab = tabs.find((t) => !t.discarded && t.status === "complete");
+  // 1.7.1: every read gives up after 45 seconds, so one slow page can't hold up the sync for good
+  const LIMIT = 45000;
+  const late = (what) => new Promise((_, no) => setTimeout(() => no(new Error(what)), LIMIT + 2000));
+  let useTab = !!tab;
   return async (url) => {
-    if (tab) {
+    if (useTab) {
       try {
-        const [res] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: async (u) => {
-            const r = await fetch(u, { credentials: "include", headers: { Accept: "application/json, text/csv, */*" } });
-            return { status: r.status, type: r.headers.get("content-type") ?? "", text: await r.text() };
-          },
-          args: [url],
-        });
+        const [res] = await Promise.race([
+          chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: async (u, ms) => {
+              const r = await fetch(u, { credentials: "include", signal: AbortSignal.timeout(ms), headers: { Accept: "application/json, text/csv, */*" } });
+              return { status: r.status, type: r.headers.get("content-type") ?? "", text: await r.text() };
+            },
+            args: [url, LIMIT],
+          }),
+          late("tab"),
+        ]);
         if (res?.result) return res.result;
-      } catch { /* the tab went away: fetch from here */ }
+      } catch { useTab = false; /* the tab went away or is stuck: fetch from here */ }
     }
-    const r = await fetch(url, { credentials: "include", headers: { Accept: "application/json, text/csv, */*" } });
+    const r = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(LIMIT), headers: { Accept: "application/json, text/csv, */*" } });
     return { status: r.status, type: r.headers.get("content-type") ?? "", text: await r.text() };
   };
 }
 
 let running = null;
+let runningSince = 0;
+
+/** What the sync is doing right now, shown in the popup. */
+const step = (text) => set({ step: text, stepAt: Date.now() }).catch(() => {});
 
 async function syncNow() {
-  if (running) return running;
-  running = (async () => {
+  // 1.7.1: a sync that's been going for over 3 minutes is stuck; start a fresh one instead of waiting on it
+  if (running && Date.now() - runningSince < 180000) return running;
+  runningSince = Date.now();
+  let mine;
+  mine = running = Promise.race([(async () => {
     const s = await get();
     try {
       if (!s.instance) { await set({ status: "new", message: "Open your ServiceNow in this browser, or type its address below." }); return get(); }
@@ -147,8 +162,9 @@ async function syncNow() {
         await set({ status: "error", message: `The extension isn't allowed to read ${new URL(s.instance).host} yet. Click Save below to allow it.` });
         return get();
       }
+      await step("Looking for TaskHawk…");
       const found = await taskHawk(s);
-      if (!found) { await set({ status: "no-taskhawk", message: "TaskHawk isn't running on this PC. Your tickets go across when it is." }); return get(); }
+      if (!found) { await set({ status: "no-taskhawk", message: "TaskHawk isn't answering on this PC. If it's open, check TaskHawk › Settings › Linked apps." }); return get(); }
       if (!s.token || !found.hello.paired) { await set({ status: "not-linked", message: s.token ? "TaskHawk doesn't know this extension any more. Link again." : "" }); return get(); }
 
       const get_ = await snGetter(s.instance);
@@ -157,6 +173,7 @@ async function syncNow() {
       // All the tables at once, each starting with the way that worked last time
       const tables = s.tables.filter((t) => TABLES[t]);
       const ways = { ...(s.ways ?? {}) };
+      await step("Reading your tickets from ServiceNow…");
       const results = await Promise.all(tables.map((table) => readTable(s.instance, table, get_, ways[table])));
       results.forEach(({ method, tickets: list }, i) => {
         methods.add(method);
@@ -167,7 +184,8 @@ async function syncNow() {
       // A due date from the SLA when the ticket has none
       const warn = s.slaWarnHours ?? 2;
       if ((s.slaDue !== false && tickets.some((t) => t.active && !t.due)) || (warn > 0 && tickets.some((t) => t.active))) {
-        const sla = await readSlaDue(s.instance, get_);
+        await step("Reading SLAs…");
+        const sla = await readSlaDue(s.instance, get_).catch(() => ({}));
         for (const t of tickets) {
           if (!sla[t.sysId]) continue;
           if (!t.due && s.slaDue !== false) t.due = sla[t.sysId].due;
@@ -175,14 +193,22 @@ async function syncNow() {
         }
       }
       const memory = s.memory ?? {};
+      await step(`Sending ${tickets.length} ticket${tickets.length === 1 ? "" : "s"} to TaskHawk…`);
       const counts = await pushToTaskHawk(s.instance, tickets, thClient(found.port, s.token), memory, s.listName || "ServiceNow", { slaWarnHours: warn, strikes: s.strikes !== false });
       const open = tickets.filter((t) => t.active).length;
       await set({ memory, status: "ok", message: "", method: [...methods].join(", "), lastSync: Date.now(), lastCounts: { ...counts, open } });
     } catch (e) {
+      const where = (await get()).step || "";
       if (e instanceof SignInError) await set({ status: "sign-in", message: e.message });
-      else await set({ status: "error", message: e?.message ?? String(e) });
+      else if (e?.name === "TimeoutError" || e?.name === "AbortError") await set({ status: "error", message: `Timed out ${where ? "while " + where.replace(/…$/, "").toLowerCase() : ""}. It tries again in a minute.` });
+      else await set({ status: "error", message: (where ? where.replace(/…$/, "") + ": " : "") + (e?.message ?? String(e)) });
     }
+    await set({ step: "" });
     return get();
-  })();
-  try { return await running; } finally { running = null; }
+  })(), new Promise((ok) => setTimeout(async () => {
+    const where = (await get()).step || "";
+    await set({ status: "error", message: `Sync took too long${where ? " (" + where.replace(/…$/, "").toLowerCase() + ")" : ""}. It tries again in a minute.`, step: "" });
+    ok(get());
+  }, 170000))]);
+  try { return await mine; } finally { if (running === mine) running = null; }
 }

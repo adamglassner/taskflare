@@ -45,6 +45,13 @@ $("mainBtn").addEventListener("click", async () => {
   render(await send({ type: state.status === "not-linked" || state.status === "refused" ? "link" : "sync" }));
 });
 
+// 1.7.1: show what the sync is doing while it runs
+chrome.storage.onChanged.addListener((ch) => {
+  const v = ch.step && ch.step.newValue;
+  const btn = $("mainBtn");
+  if (v && btn.disabled) btn.textContent = v;
+});
+
 $("saveBtn").addEventListener("click", async () => {
   let instance = $("instance").value.trim().replace(/\/+$/, "");
   if (instance && !/^https:\/\//i.test(instance)) instance = "https://" + instance.replace(/^http:\/\//i, "");
